@@ -12,7 +12,7 @@
 | Микрошаг | GroqCloud Free, `openai/gpt-oss-20b`, Pydantic | Одна генерация на новый осмысленный запрос. При сбое — готовое правило или ручной ввод. |
 | Голос | GroqCloud Free, `whisper-large-v3-turbo` | Для пилота предлагаем максимум 30 секунд на запись. Это наше ограничение. |
 | Учебная витрина | Бесплатный GitHub Pages на адресе github.io | Отдельный публичный репозиторий только для статической некоммерческой страницы. |
-| Аналитика | Яндекс Метрика и таблица events в PostgreSQL | События бота пишутся независимо от загрузки счётчика. |
+| Аналитика после P1 | Google Analytics для лендинга, отдельные события бота в PostgreSQL | В демо нет счётчика и аналитической таблицы. Текст задач и голос не предназначены для аналитики. |
 | Разработка и тесты | VS Code, Git, pytest, Ruff, pip-audit и ручная проверка | Codex и Dot необязательны. Не покупать подписки и дополнительные кредиты для запуска. |
 
 ### Бюджет хостинга
@@ -67,6 +67,6 @@
 
 [Groq · лимиты](https://console.groq.com/docs/rate-limits) · [оплата](https://console.groq.com/docs/billing-faqs) · [обработка данных](https://console.groq.com/docs/your-data) · [ключи](https://console.groq.com/keys)
 
-[Telegram](https://core.telegram.org/bots) · [aiogram](https://docs.aiogram.dev/en/latest/dispatcher/long_polling.html) · [PostgreSQL](https://www.postgresql.org/about/licence/) · [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) · [Яндекс Метрика](https://metrika.yandex.ru/)
+[Telegram](https://core.telegram.org/bots) · [aiogram](https://docs.aiogram.dev/en/latest/dispatcher/long_polling.html) · [PostgreSQL](https://www.postgresql.org/about/licence/) · [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) · [Google Analytics](https://analytics.google.com/)
 
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) · [Qwen в Ollama](https://ollama.com/library/qwen3:4b)
