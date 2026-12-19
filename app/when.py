@@ -17,7 +17,9 @@ DAY = re.compile(
     re.IGNORECASE,
 )
 CLOCK = re.compile(r"(?<!\w)(?:в\s+)?(\d{1,2}):(\d{2})\b", re.IGNORECASE)
-REL = re.compile(r"\bчерез\s+(?:(\d{1,3})\s+)?(минуту|минуты|минут|час|часа|часов)\b", re.IGNORECASE)
+REL = re.compile(
+    r"\bчерез\s+(?:(\d{1,3})\s+)?(минуту|минуты|минут|час|часа|часов)\b", re.IGNORECASE
+)
 
 
 def zone(text):

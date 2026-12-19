@@ -84,7 +84,7 @@ class Gateway:
                 if not isinstance(data, dict):
                     return {}
                 usage = data.get("usage") or {}
-                logging.info(
+                logging.getLogger(__name__).info(
                     "groq model=%s prompt=v1 status=%s ms=%d tokens=%s audio_s=%d remaining=%s",
                     VOICE if seconds else MODEL,
                     r.status_code,
@@ -95,7 +95,7 @@ class Gateway:
                 )
                 return data
         except (httpx.HTTPError, ValueError):
-            logging.warning("Groq unavailable")
+            logging.getLogger(__name__).warning("Groq unavailable")
             return {}
 
     def suggest(self, user, title, enabled):

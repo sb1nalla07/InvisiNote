@@ -30,7 +30,7 @@ def test_schema_and_speech():
                     {
                         "message": {
                             "content": json.dumps(
-                                dict(minutes=3, action="Выписать два интереса", clarify=False)
+                                {"minutes": 3, "action": "Выписать два интереса", "clarify": False}
                             )
                         }
                     }

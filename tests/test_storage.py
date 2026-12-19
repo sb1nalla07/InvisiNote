@@ -7,15 +7,15 @@ from app.db import claim, confirm, query, recover
 
 def test_conflict(db):
     now = datetime.now(UTC)
-    f = dict(
-        id=uuid4().hex,
-        title="подарок",
-        step="Идеи",
-        source="test",
-        day=now.date(),
-        tz="UTC",
-        at=now,
-    )
+    f = {
+        "id": uuid4().hex,
+        "title": "подарок",
+        "step": "Идеи",
+        "source": "test",
+        "day": now.date(),
+        "tz": "UTC",
+        "at": now,
+    }
     with db.begin() as c:
         query(c, "INSERT INTO chats(owner) VALUES (10)")
 

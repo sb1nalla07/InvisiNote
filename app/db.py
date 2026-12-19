@@ -52,16 +52,16 @@ def load_task(c, owner, tid):
 
 def confirm(c, owner, f):
     # Draft UUID becomes the permanent idempotency key.
-    args = dict(
-        owner=owner,
-        tid=f["id"],
-        title=f["title"],
-        step=f["step"],
-        source=f["source"],
-        day=f["day"],
-        tz=f["tz"],
-        at=f["at"],
-    )
+    args = {
+        "owner": owner,
+        "tid": f["id"],
+        "title": f["title"],
+        "step": f["step"],
+        "source": f["source"],
+        "day": f["day"],
+        "tz": f["tz"],
+        "at": f["at"],
+    }
     row = query(
         c,
         """INSERT INTO tasks(id,owner,title,step,source,wanted,zone)
