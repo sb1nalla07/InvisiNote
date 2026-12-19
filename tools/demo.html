@@ -1,0 +1,73 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InvisiNote · Проверка P1</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#1d3540;font:17px/1.45 "Segoe UI",Arial,sans-serif;background:#f3f5f2}
+header{height:82px;display:flex;align-items:center;justify-content:space-between;max-width:1220px;margin:auto;padding:0 30px}
+.logo{display:flex;align-items:center;gap:12px;font-size:26px;font-weight:700;letter-spacing:-.7px}.logo svg{width:42px}
+small,.k{color:#57717a;font-size:14px}.k{font-weight:bold;letter-spacing:1.6px;font-size:12px;text-transform:uppercase}
+main{width:min(1160px,96%);margin:0 auto 20px;display:grid;grid-template-columns:1fr 365px;gap:22px;height:calc(100dvh - 106px)}
+section,aside{border-radius:24px;min-width:0;background:white;box-shadow:0 5px 24px #253c4510;border:1px solid #dfe6e2}
+section{display:flex;flex-direction:column;overflow:hidden}.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:17px 24px;border-bottom:1px solid #e6eceb}
+.bar b{font-size:20px}.tag{border-radius:20px;color:#226759;font-size:14px;font-weight:600;background:#e5f4ed;padding:6px 12px}
+#chat{overflow:auto;flex:1;padding:20px 25px;scrollbar-width:thin}
+.bubble{white-space:pre-wrap;overflow-wrap:anywhere;width:fit-content;max-width:94%;background:#f0f4f4;border-radius:4px 17px 17px;padding:14px 19px;margin-bottom:12px}
+.bubble.mine{background:#145e55;color:white;margin-left:auto;border-radius:18px 4px 18px 18px}
+.bubble strong{display:block;color:#154f47;margin-bottom:4px;font-size:18px}
+.row{display:flex;gap:7px;margin-top:8px}
+button,input{font:inherit}button{border:1px solid #c6ded8;background:white;color:#106457;padding:8px 13px;border-radius:11px;cursor:pointer;font-size:16px;font-weight:600}
+.row button{flex:1}.row button:hover,button:hover{background:#caefe0}
+button:disabled{opacity:.52;cursor:default}
+.primary,.primary:hover{color:white;background:#157161;border:1px solid #157161}.primary:hover{background:#0b5548}
+form{display:flex;gap:10px;padding:15px 20px;border-top:1px solid #e6eceb}
+input{flex:1;min-width:0;padding:13px;border:1px solid #cfdcd9;border-radius:13px;color:inherit;outline-color:#15856e}
+aside{padding:24px;overflow:auto}h2{font-size:21px;margin:6px 0 15px;letter-spacing:-.4px}
+.clock{padding:21px;background:#133e42;color:#fff;border-radius:18px}.clock .k{color:#9edfd1}
+#time{font-size:35px;letter-spacing:-1px;font-weight:600;font-variant-numeric:tabular-nums;margin:5px 0 0}
+#day{font-size:15px;color:#d4ede9}.clock .row{margin-top:19px}.clock button{color:#15423f;background:#c1f1d8;border:none;white-space:nowrap;font-size:15px}
+.clock button:hover{background:white}
+#items{margin:10px 0 15px}.item{margin:8px 0;padding:14px;background:#f2f6f5;border-radius:12px;overflow-wrap:anywhere}.item b{display:block;margin-bottom:4px}
+.state{display:block;font-size:15px;font-weight:600;color:#167662}.empty{font-size:16px;color:#678085}
+hr{margin:23px 0;border:none;border-top:1px solid #deebe8}.desc{font-size:15px;color:#547079;margin:8px 0}
+.tools{display:flex;gap:6px;flex-wrap:wrap}.tools button{font-size:14px;padding:6px 11px}
+@media(max-width:850px){main{grid-template-columns:1fr;height:auto}section{height:74dvh}header{height:65px;padding:0 14px}header small{font-size:12px;text-align:right}.logo{font-size:20px}.logo svg{width:32px}.bar{padding:12px}body{font-size:15px}#chat{padding:12px}form{padding:12px}button{padding:8px;font-size:14px}}
+</style>
+<header><div class="logo"><svg viewBox="0 0 44 44" fill="none"><rect x="1" y="1" width="42" height="42" rx="14" fill="#14685b"/><path d="M12 12H31V24L24 32H12Z" stroke="#dcfff2" stroke-width="2.4" stroke-linejoin="round"/><path d="M24 32V24H31M17 18H26" stroke="#dcfff2" stroke-width="2.4" stroke-linejoin="round"/></svg>InvisiNote</div><small>Сценарий P1 &nbsp; / &nbsp; Локальная проверка</small></header>
+<main><section><div class="bar"><b>Диалог с ботом</b><div class="tag" id="status">Локальный режим</div></div><div id="chat" aria-live="polite"></div>
+<form><input aria-label="Сообщение" maxlength="300" autocomplete="off" placeholder="Напиши задачу или ответ…" autofocus><button class="primary">Отправить</button></form></section>
+<aside><div class="clock"><div class="k">Тестовое время</div><div id="time">12:00:00</div><div id="day"></div><div class="row"><button id="due">К сроку →</button><button id="later">+ 1 мин</button></div></div>
+<hr><div class="k">PostgreSQL</div><h2 id="count">Активные задачи</h2><div id="items"></div>
+<hr><div class="k">Команды</div><div class="tools" style="margin-top:12px"><button>/tasks</button><button>/ai</button><button>/cancel</button><button>/zone</button></div>
+<p class="desc">Часы переводятся вручную. База очищается после остановки демо.</p></aside></main>
+<script>
+const $=s=>document.querySelector(s), chat=$('#chat'),input=$('input');
+let busy=false;
+function el(tag,txt,cls=''){let e=document.createElement(tag);e.className=cls;e.textContent=txt;return e}
+function bubble(m,mine=false){
+ const wrap=el('div','','bubble'+(mine?' mine':''));
+ const [first,...rest]=m.text.split('\n');
+ if(!mine&&rest.length){wrap.append(el('strong',first),document.createTextNode(rest.join('\n')))}else wrap.textContent=m.text;
+ for(let row of m.rows||[]){const r=el('div','','row');for(let [s,b] of row){let btn=el('button',s,s==='Подтвердить'?'primary':'');btn.onclick=()=>turn({button:b},s);r.append(btn)}wrap.append(r)}
+ chat.append(wrap);chat.scrollTop=chat.scrollHeight;
+}
+async function turn(body,label){
+ if(busy)return;busy=true;
+ if(label)bubble({text:label},true);
+ try{
+ const r=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json','X-Session':'__SESSION__'},body:JSON.stringify(body)});
+ if(!r.ok)throw Error();
+ const data=await r.json();data.messages.forEach(m=>bubble(m));
+ $('#status').textContent=data.model?'Groq · доступен ключ':'Без API · шаблоны';
+ const [d,t]=data.clock.split(' в ');$('#time').textContent=t;$('#day').textContent=d+' · '+data.zone;
+ $('#count').textContent='Активные задачи · '+data.tasks.length;
+ $('#items').replaceChildren();if(!data.tasks.length)$('#items').append(el('p','Пока нет сохранённых задач.','empty'));
+ for(const task of data.tasks){
+ const row=el('div','','item');row.append(el('b',task.title));
+ row.append(el('span',({waiting:'Ожидает отправки',sent:'Напоминание отправлено',off:'Сигнал отключён',unknown:'Доставка не подтверждена'})[task.state]+(task.started?' · Старт отмечен':''),'state'),el('small',task.time));$('#items').append(row)}
+ $('#due').disabled=!data.tasks.some(t=>t.state==='waiting');
+ }catch{bubble({text:'Проверь запуск локального сервера и обнови страницу.'})}
+ finally{busy=false;input.focus()}
+}
+$('form').onsubmit=e=>{e.preventDefault();let text=input.value.trim();if(text&&!busy){input.value='';turn({text},text)}};
+for(let btn of document.querySelectorAll('.tools button'))btn.onclick=()=>turn({text:btn.textContent},btn.textContent);
+$('#due').onclick=()=>turn({advance:'due'});$('#later').onclick=()=>turn({advance:'minute'});turn({text:'/start'});
+</script></html>
