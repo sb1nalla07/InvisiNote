@@ -1,8 +1,9 @@
 import os
-from sqlalchemy import create_engine, text
+
 from alembic import command
 from alembic.config import Config
 from dotenv import load_dotenv
+from sqlalchemy import create_engine, text
 
 
 def make_engine(url):

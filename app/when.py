@@ -14,10 +14,10 @@ ZONE = {
 }
 DAY = re.compile(
     r"\b(?:через\s+\d{1,3}\s+(?:день|дня|дней)|послезавтра|завтра|сегодня|\d{1,2}\.\d{1,2}\.\d{4})\b",
-    re.I,
+    re.IGNORECASE,
 )
-CLOCK = re.compile(r"(?<!\w)(?:в\s+)?(\d{1,2}):(\d{2})\b", re.I)
-REL = re.compile(r"\bчерез\s+(?:(\d{1,3})\s+)?(минуту|минуты|минут|час|часа|часов)\b", re.I)
+CLOCK = re.compile(r"(?<!\w)(?:в\s+)?(\d{1,2}):(\d{2})\b", re.IGNORECASE)
+REL = re.compile(r"\bчерез\s+(?:(\d{1,3})\s+)?(минуту|минуты|минут|час|часа|часов)\b", re.IGNORECASE)
 
 
 def zone(text):
@@ -49,7 +49,7 @@ def parse(text, now, tz, base=None):
     days = list(DAY.finditer(text))
     clocks = list(CLOCK.finditer(text))
     rel = list(REL.finditer(text))
-    title = re.sub(r"^\s*(напомни(?:\s+мне)?|нужно)\b", "", text, flags=re.I)
+    title = re.sub(r"^\s*(напомни(?:\s+мне)?|нужно)\b", "", text, flags=re.IGNORECASE)
     for pat in [DAY, CLOCK, REL]:
         title = pat.sub(" ", title)
     title = " ".join(title.split()).strip(" ,.!—-")

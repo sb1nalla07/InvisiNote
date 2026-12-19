@@ -1,9 +1,14 @@
 """Throwaway PostgreSQL for local demo/tests. Ignore all configured connection URLs."""
 
-import os, tempfile, subprocess, socket, secrets
+import os
+import secrets
+import socket
+import subprocess
+import tempfile
 from contextlib import contextmanager
-from pathlib import Path
 from importlib.util import find_spec
+from pathlib import Path
+
 from app.db import make_engine, migrate
 
 

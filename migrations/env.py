@@ -1,4 +1,5 @@
 from alembic import context
+
 from app.db import engine_from_env
 
 engine = context.config.attributes.get("engine") or engine_from_env()

@@ -1,7 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
-from app.db import confirm, claim, recover, query
+
+from app.db import claim, confirm, query, recover
 
 
 def test_conflict(db):

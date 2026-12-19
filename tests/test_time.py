@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
+
 import pytest
+
 from app.when import parse
 
 now = datetime(2026, 12, 7, 11, tzinfo=UTC)

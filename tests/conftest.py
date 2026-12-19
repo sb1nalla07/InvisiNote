@@ -1,4 +1,5 @@
 import pytest
+
 from tools.isolated import isolated
 
 
