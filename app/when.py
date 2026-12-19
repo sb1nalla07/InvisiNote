@@ -17,8 +17,17 @@ DAY = re.compile(
     re.IGNORECASE,
 )
 CLOCK = re.compile(r"(?<!\w)(?:в\s+)?(\d{1,2}):(\d{2})\b", re.IGNORECASE)
+UNIT = r"(?:минуту|минуты|минут|час|часа|часов)\b"
+# Never take just the first duration of a choice or compound interval.
+NUMBER = (
+    r"(?:\d{1,3}|один|одну|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|"
+    r"\w+надцать|двадцать|тридцать|сорок|пятьдесят|полтор[аы])"
+)
 REL = re.compile(
-    r"\bчерез\s+(?:(\d{1,3})\s+)?(минуту|минуты|минут|час|часа|часов)\b", re.IGNORECASE
+    rf"\bчерез\s+(?:(\d{{1,3}})\s+)?({UNIT})"
+    rf"(?P<tail>,?\s+(?:(?:или|либо)\s+(?:через\s+)?{NUMBER}(?:\s+{UNIT})?\b"
+    rf"|(?:и\s+)?{NUMBER}\s+{UNIT}|с половиной\b))?",
+    re.IGNORECASE,
 )
 
 
@@ -27,7 +36,7 @@ def zone(text):
     try:
         if len(name) <= 64 and ("/" in name or name == "UTC"):
             return ZoneInfo(name).key
-    except (ValueError, ZoneInfoNotFoundError):
+    except ValueError, ZoneInfoNotFoundError:
         pass
     return None
 
@@ -66,9 +75,14 @@ WORDS = re.compile(
 )
 
 
+def normalize(text):
+    text = re.sub(r"\bчерез\s+день\b", "через 1 день", text.strip(" ,.!?"), flags=re.IGNORECASE)
+    return WORDS.sub(lambda m: "через " + str(NUMBERS[m[1].lower()]), text)
+
+
 def parse(text, now, tz, base=None):
     """Return title, desired day, UTC signal. Invalid dates never become a valid alarm."""
-    text = WORDS.sub(lambda m: "через " + str(NUMBERS[m[1].lower()]), text)
+    text = normalize(text)
     z = ZoneInfo(tz)
     today = now.astimezone(z).date()
     days = list(DAY.finditer(text))
@@ -84,6 +98,8 @@ def parse(text, now, tz, base=None):
     try:
         if rel:
             m = rel[0]
+            if m["tail"] or (not m[1] and m[2].lower() not in ("час", "минуту")):
+                return title, None, None
             minutes = int(m[1] or "1") * (60 if m[2].lower().startswith("час") else 1)
             if not minutes:
                 raise ValueError()
@@ -107,7 +123,7 @@ def parse(text, now, tz, base=None):
             at = localize(day, time(int(m[1]), int(m[2])), z)
             if at > now:
                 return title, day, at
-    except (ValueError, OverflowError):
+    except ValueError, OverflowError:
         pass
     return title, day, None
 

@@ -178,17 +178,22 @@ class Turn:
             return self.preview()
         if mode in ("time", "change"):
             f = self.f
+            text = when.normalize(text)
             if f.get("clock") and when.DAY.fullmatch(text):
-                text += " " + f.pop("clock")
+                text += " " + f["clock"]
+            # The desired start and the day of the reminder can differ.
+            base = f.get("signal_day") or f.get("day")
             extra, day, at = when.parse(
-                text, self.now, f["tz"], date.fromisoformat(f["day"]) if f.get("day") else None
+                text, self.now, f["tz"], date.fromisoformat(base) if base else None
             )
-            if extra or not at:
-                if not extra and day and not f.get("day"):
-                    f["day"] = day.isoformat()
+            if extra or not day:
                 return self.ask_time()
+            f["signal_day"] = day.isoformat()
             if not f.get("day"):
                 f["day"] = day.isoformat()
+            if not at:
+                return self.ask_time()
+            f.pop("clock", None)
             f["at"] = at.isoformat()
             return self.preview()
         if mode == "preview":
@@ -223,9 +228,10 @@ class Turn:
             return msg(
                 f"На какой день поставить {f['clock']}? Например, завтра. Часовой пояс · {f['tz']}. Отмена — /cancel."
             )
+        signal_day = f.get("signal_day") or f.get("day")
         prompt = (
-            f"На {when.daystr(f['day'])} во сколько напомнить? Например, 18:00."
-            if f.get("day")
+            f"На {when.daystr(signal_day)} во сколько напомнить? Например, 18:00."
+            if signal_day
             else "Когда напомнить? Например, завтра в 18:00."
         )
         return msg(

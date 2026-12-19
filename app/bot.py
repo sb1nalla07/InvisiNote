@@ -63,48 +63,52 @@ def build(dialog, allowed):
     locks = [asyncio.Lock() for _ in range(64)]
 
     async def handle(bot, uid, **data):
-        async with locks[uid % len(locks)]:
-            try:
-                for out in await asyncio.to_thread(dialog.handle, uid, **data):
-                    await send(bot, uid, out)
-            except Exception as exc:  # noqa: BLE001 - prevent payloads and tokens reaching logs
-                log.error("Update failed: %s", type(exc).__name__)
-                await send(
-                    bot,
-                    uid,
-                    msg("Не удалось подтвердить результат. Проверь /tasks перед повтором."),
-                )
+        try:
+            for out in await asyncio.to_thread(dialog.handle, uid, **data):
+                await send(bot, uid, out)
+        except Exception as exc:  # noqa: BLE001 - prevent payloads and tokens reaching logs
+            log.error("Update failed: %s", type(exc).__name__)
+            await send(
+                bot,
+                uid,
+                msg("Не удалось подтвердить результат. Проверь /tasks перед повтором."),
+            )
 
     @dp.message()
     async def incoming(message: Message, bot: Bot):
         user = message.from_user
         if not user or not private(message, user.id, allowed):
             return
-        data = {"msg_id": message.message_id}
-        if message.voice:
-            v = message.voice
-            if not 0 < v.duration <= 30 or not v.file_size or v.file_size > 2_000_000:
-                await send(bot, user.id, msg("Запиши до 30 секунд и 2 МБ или напиши текстом."))
-                return
-            with BytesIO() as buf:
-                try:
-                    await bot.download(v, destination=buf, timeout=12)
-                except Exception:  # noqa: BLE001 - never emit the download URL
-                    await send(bot, user.id, msg("Не удалось загрузить запись. Напиши текстом."))
+        # Lock before the download so a fast follow-up cannot overtake the voice.
+        async with locks[user.id % len(locks)]:
+            data = {"msg_id": message.message_id}
+            if message.voice:
+                v = message.voice
+                if not 0 < v.duration <= 30 or not v.file_size or v.file_size > 2_000_000:
+                    await send(bot, user.id, msg("Запиши до 30 секунд и 2 МБ или напиши текстом."))
                     return
-                data["audio"] = (buf.getvalue(), v.duration)
-        else:
-            data["text"] = message.text or ""
-        await handle(bot, user.id, **data)
+                with BytesIO() as buf:
+                    try:
+                        await bot.download(v, destination=buf, timeout=12)
+                    except Exception:  # noqa: BLE001 - never emit the download URL
+                        await send(
+                            bot, user.id, msg("Не удалось загрузить запись. Напиши текстом.")
+                        )
+                        return
+                    data["audio"] = (buf.getvalue(), v.duration)
+            else:
+                data["text"] = message.text or ""
+            await handle(bot, user.id, **data)
 
     @dp.callback_query()
     async def clicked(callback: CallbackQuery, bot: Bot):
         uid = callback.from_user.id
         if not callback.data or not private(callback.message, uid, allowed):
             return
-        with suppress(Exception):
-            await callback.answer()
-        await handle(bot, uid, button=callback.data)
+        async with locks[uid % len(locks)]:
+            with suppress(Exception):
+                await callback.answer()
+            await handle(bot, uid, button=callback.data)
 
     return dp
 
