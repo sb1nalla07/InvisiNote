@@ -107,7 +107,7 @@ def build(dialog, allowed):
     return dp
 
 
-async def main():
+async def main(engine=None):
     load_dotenv()
     token = os.environ.get("BOT_TOKEN")
     if not token:
@@ -115,7 +115,7 @@ async def main():
             "Задай BOT_TOKEN в .env. Для проверки без Telegram запусти python -m tools.demo"
         )
     allowed = {int(x) for x in os.getenv("ALLOWED_IDS", "").split(",") if x.strip()}
-    engine = db.engine_from_env()
+    engine = engine if engine is not None else db.engine_from_env()
     db.recover(engine)
     api = Gateway(os.getenv("GROQ_API_KEY", ""))
     dialog = Dialog(engine, api)
@@ -146,14 +146,18 @@ async def main():
             engine.dispose()
 
 
-if __name__ == "__main__":
+def run(engine=None):
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logging.getLogger("app.ai").setLevel(logging.INFO)
     logging.getLogger("aiogram").disabled = True
     logging.getLogger("aiogram").setLevel(logging.CRITICAL)
     try:
-        asyncio.run(main())
+        asyncio.run(main(engine))
     except Exception as error:  # noqa: BLE001 - avoid printing URLs with secrets
         raise SystemExit(
             f"Ошибка запуска ({type(error).__name__}). Проверь сеть, ключи и миграции."
         ) from None
+
+
+if __name__ == "__main__":
+    run()
