@@ -165,3 +165,54 @@ def test_move_cleared_after_cancel_alarm(db):
     u.tap(row, "Перенести")
     u.tap(row, "Не напоминать")
     assert "Черновик" in u.send("Напомни через минуту собрать сумку")["text"]
+
+
+def test_day_clarification_and_separate_signal(db):
+    u = User(db)
+    assert "какой день" in u.send("В 16:00 собрать сумку")["text"]
+    draft = u.send("завтра")
+    assert "08.12.2026 в 16:00" in draft["text"]
+    u.tap(draft, "Изменить время")
+    revised = u.send("послезавтра в 19:00")
+    assert "старт · 08.12.2026" in revised["text"] and "09.12.2026 в 19:00" in revised["text"]
+
+
+def test_expired_before_confirmation(db):
+    u = User(db)
+    draft = u.send("Забрать ключи через минуту")
+    result = u.d.handle(101, button=button(draft, "Подтвердить"), now=BASE + timedelta(minutes=3))[
+        0
+    ]
+    assert "во сколько" in result["text"] and count(db) == (0, 0)
+
+
+def test_live_scheduler_loop_without_network(db):
+    from app.reminders import run
+
+    u = User(db)
+    u.add("Билеты")
+
+    async def go():
+        fired = asyncio.Event()
+
+        async def capture(uid, out):
+            assert uid == 101 and "Билеты" in out["text"]
+            fired.set()
+
+        with db.begin() as c:
+            c.exec_driver_sql("UPDATE alarms SET due=now()-interval '1 second'")
+        worker = asyncio.create_task(run(db, capture))
+        try:
+            await asyncio.wait_for(fired.wait(), 3)
+            for _ in range(100):
+                await asyncio.sleep(0.01)
+                with db.begin() as c:
+                    if c.exec_driver_sql("SELECT state FROM alarms").scalar() == "sent":
+                        break
+            else:
+                pytest.fail("Delivery not recorded")
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+
+    asyncio.run(go())

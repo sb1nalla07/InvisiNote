@@ -73,3 +73,14 @@ def test_unavailable(code, data):
 )
 def test_prompt_boundary(s):
     assert Gateway().suggest(1, s, False) == (None, BLOCK)
+
+
+def test_voice_limits_and_consent():
+    def fail(request):
+        pytest.fail("network call outside of agreed limits")
+
+    api = Gateway("test", httpx.MockTransport(fail))
+    assert api.hear(10, b"ogg", 31) == ""
+    assert api.suggest(10, "Купить подарок", False)[1] == "шаблон"
+    assert all(api.take(10, "test", 0) for _ in range(9))
+    assert not api.take(10, "test", 0)

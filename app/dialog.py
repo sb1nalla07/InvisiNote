@@ -147,7 +147,7 @@ class Turn:
         if mode == "zone":
             tz = when.zone(text)
             if not tz:
-                if not self.f.get("pending") and (" " in text or not self.tz):
+                if not self.f.get("pending") and " " in text:
                     self.f["pending"] = text
                 return msg(ZONE_TEXT, ZONES)
             self.tz = tz
@@ -178,6 +178,8 @@ class Turn:
             return self.preview()
         if mode in ("time", "change"):
             f = self.f
+            if f.get("clock") and when.DAY.fullmatch(text):
+                text += " " + f.pop("clock")
             extra, day, at = when.parse(
                 text, self.now, f["tz"], date.fromisoformat(f["day"]) if f.get("day") else None
             )
@@ -208,10 +210,19 @@ class Turn:
             "at": at.isoformat() if at else None,
             "mode": "time",
         }
+        clocks = list(when.CLOCK.finditer(text))
+        if not day and not when.DAY.search(text) and not when.REL.search(text) and len(clocks) == 1:
+            h, m = map(int, clocks[0].groups())
+            if h < 24 and m < 60:
+                self.f["clock"] = f"{h:02}:{m:02}"
         return self.preview() if at else self.ask_time()
 
     def ask_time(self):
         f = self.f
+        if f.get("clock") and not f.get("day"):
+            return msg(
+                f"На какой день поставить {f['clock']}? Например, завтра. Часовой пояс · {f['tz']}. Отмена — /cancel."
+            )
         prompt = (
             f"На {when.daystr(f['day'])} во сколько напомнить? Например, 18:00."
             if f.get("day")

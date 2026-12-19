@@ -115,7 +115,10 @@ async def main(engine=None):
             "Задай BOT_TOKEN в .env. Для проверки без Telegram запусти python -m tools.demo"
         )
     allowed = {int(x) for x in os.getenv("ALLOWED_IDS", "").split(",") if x.strip()}
-    engine = engine if engine is not None else db.engine_from_env()
+    if engine is None:
+        engine = db.engine_from_env()
+        if os.getenv("RUN_MIGRATIONS") == "1":
+            db.migrate(engine)
     db.recover(engine)
     api = Gateway(os.getenv("GROQ_API_KEY", ""))
     dialog = Dialog(engine, api)
