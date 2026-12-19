@@ -1,0 +1,29 @@
+from datetime import UTC, datetime
+import pytest
+from app.when import parse
+
+now = datetime(2026, 12, 7, 11, tzinfo=UTC)
+
+
+def test_gift():
+    title, d, at = parse("Напомни через 5 дней купить подарок", now, "Europe/Amsterdam")
+    assert (title, str(d), at) == ("купить подарок", "2026-12-12", None)
+    assert parse("18:00", now, "Europe/Amsterdam", d)[2] == datetime(2026, 12, 12, 17, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "завтра в 25:00",
+        "сегодня в 09:00",
+        "завтра в 10:00 или 11:00",
+        "31.02.2027 в 17:00",
+        "28.03.2027 в 02:30",
+        "31.10.2027 в 02:30",
+        "завтра или сегодня в 18:00",
+        "через 0 минут",
+        "18:00",
+    ],
+)
+def test_uncertain(s):
+    assert parse(s, now, "Europe/Amsterdam")[2] is None

@@ -1,0 +1,95 @@
+"""Small explicit Russian grammar. All stored instants are UTC."""
+
+import re
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+ZONE = {
+    "москва": "Europe/Moscow",
+    "амстердам": "Europe/Amsterdam",
+    "мск": "Europe/Moscow",
+    "екатеринбург": "Asia/Yekaterinburg",
+    "новосибирск": "Asia/Novosibirsk",
+    "utc": "UTC",
+}
+DAY = re.compile(
+    r"\b(?:через\s+\d{1,3}\s+(?:день|дня|дней)|послезавтра|завтра|сегодня|\d{1,2}\.\d{1,2}\.\d{4})\b",
+    re.I,
+)
+CLOCK = re.compile(r"(?<!\w)(?:в\s+)?(\d{1,2}):(\d{2})\b", re.I)
+REL = re.compile(r"\bчерез\s+(?:(\d{1,3})\s+)?(минуту|минуты|минут|час|часа|часов)\b", re.I)
+
+
+def zone(text):
+    name = ZONE.get(text.casefold(), text)
+    try:
+        if len(name) <= 64 and ("/" in name or name == "UTC"):
+            return ZoneInfo(name).key
+    except (ValueError, ZoneInfoNotFoundError):
+        pass
+    return None
+
+
+def localize(day, clock, z):
+    raw = datetime.combine(day, clock)
+    options = set()
+    for fold in [0, 1]:
+        utc = raw.replace(tzinfo=z, fold=fold).astimezone(UTC)
+        if utc.astimezone(z).replace(tzinfo=None) == raw:
+            options.add(utc)
+    if len(options) != 1:
+        raise ValueError("ambiguous time")
+    return options.pop()
+
+
+def parse(text, now, tz, base=None):
+    """Return title, desired day, UTC signal. Invalid dates never become a valid alarm."""
+    z = ZoneInfo(tz)
+    today = now.astimezone(z).date()
+    days = list(DAY.finditer(text))
+    clocks = list(CLOCK.finditer(text))
+    rel = list(REL.finditer(text))
+    title = re.sub(r"^\s*(напомни(?:\s+мне)?|нужно)\b", "", text, flags=re.I)
+    for pat in [DAY, CLOCK, REL]:
+        title = pat.sub(" ", title)
+    title = " ".join(title.split()).strip(" ,.!—-")
+    if len(days) > 1 or len(clocks) > 1 or (rel and (days or clocks or len(rel) > 1)):
+        return title, None, None
+    day = base
+    try:
+        if rel:
+            m = rel[0]
+            minutes = int(m[1] or "1") * (60 if m[2].lower().startswith("час") else 1)
+            if not minutes:
+                raise ValueError()
+            at = now.replace(microsecond=0) + timedelta(minutes=minutes)
+            return title, at.astimezone(z).date(), at
+        if days:
+            s = days[0][0].lower()
+            if "." in s:
+                day = datetime.strptime(s, "%d.%m.%Y").date()
+            else:
+                offset = (
+                    int(s.split()[1])
+                    if s.startswith("через")
+                    else {"сегодня": 0, "завтра": 1, "послезавтра": 2}[s]
+                )
+                day = today + timedelta(days=offset)
+        if day and day < today:
+            return title, None, None
+        if clocks and day:
+            m = clocks[0]
+            at = localize(day, time(int(m[1]), int(m[2])), z)
+            if at > now:
+                return title, day, at
+    except (ValueError, OverflowError):
+        pass
+    return title, day, None
+
+
+def show(at, tz):
+    return at.astimezone(ZoneInfo(tz)).strftime("%d.%m.%Y в %H:%M:%S")
+
+
+def daystr(s):
+    return date.fromisoformat(str(s)).strftime("%d.%m.%Y")
