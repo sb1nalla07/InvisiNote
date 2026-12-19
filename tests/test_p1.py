@@ -216,3 +216,35 @@ def test_live_scheduler_loop_without_network(db):
             await asyncio.gather(worker, return_exceptions=True)
 
     asyncio.run(go())
+
+
+def test_change_signal_day_then_clock(db):
+    u = User(db)
+    draft = u.send("Купить подарок завтра в 18:00")
+    u.tap(draft, "Изменить время")
+    question = u.send("послезавтра")
+    assert "09.12.2026" in question["text"]
+    revised = u.send("19:00")
+    saved = u.tap(revised, "Подтвердить")
+    assert "старт · 08.12.2026" in saved["text"]
+    assert "09.12.2026 в 19:00" in saved["text"]
+    send = AsyncMock()
+    assert not asyncio.run(deliver(db, send, datetime(2026, 12, 8, 18, tzinfo=UTC)))
+    assert asyncio.run(deliver(db, send, datetime(2026, 12, 9, 18, tzinfo=UTC)))
+    assert send.await_count == 1
+
+
+@pytest.mark.parametrize(
+    "reply, day", [("Завтра.", "08"), ("Через пять дней.", "12"), ("Через день", "08")]
+)
+def test_voice_day_preserves_clock(db, monkeypatch, reply, day):
+    api = Gateway("test")
+    u = User(db, api=api)
+    u.send(b="ai:on")
+    heard = iter(["Напомни купить подарок в 18:00.", reply])
+    monkeypatch.setattr(api, "hear", lambda *_: next(heard))
+    monkeypatch.setattr(api, "suggest", lambda *_: ("Посмотреть идеи", "тест"))
+    assert "какой день" in u.send(audio=(b"ogg", 3))["text"]
+    draft = u.send(audio=(b"ogg", 2))
+    assert f"{day}.12.2026 в 18:00" in draft["text"]
+    assert count(db) == (0, 0)
