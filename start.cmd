@@ -48,8 +48,8 @@ if errorlevel 4 goto prod
 if errorlevel 3 goto real
 if errorlevel 2 goto tests
 if not errorlevel 1 goto failed
-echo Open http://127.0.0.1:8765 after startup.
-"%PY%" -m tools.demo
+echo Starting PostgreSQL. The browser will open when the demo is ready.
+"%PY%" -m tools.demo --open
 goto finish
 :tests
 "%PY%" -m pytest -q

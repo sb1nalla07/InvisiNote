@@ -3,6 +3,8 @@
 import asyncio
 import os
 import secrets
+import sys
+import webbrowser
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -96,6 +98,18 @@ def app_for(engine, key=""):
     return app
 
 
+def announce_ready(message):
+    # aiohttp calls this only after binding the listening socket.
+    print(message, flush=True)
+    if "--open" in sys.argv[1:]:
+        try:
+            if webbrowser.open("http://127.0.0.1:8765/"):
+                return
+        except OSError, webbrowser.Error:
+            pass
+        print("Open http://127.0.0.1:8765/ in your browser.", flush=True)
+
+
 if __name__ == "__main__":
     load_dotenv()
     with isolated() as engine:
@@ -104,4 +118,5 @@ if __name__ == "__main__":
             host="127.0.0.1",
             port=8765,
             access_log=None,
+            print=announce_ready,
         )

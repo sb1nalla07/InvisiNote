@@ -2,6 +2,7 @@
 
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -13,11 +14,50 @@ import postgresql_binaries
 from app.db import make_engine, migrate
 
 
+def _short_path(path):
+    """Use an existing Windows 8.3 alias when available."""
+    if os.name != "nt" or str(path).isascii():
+        return path
+    import ctypes
+    from ctypes import wintypes
+
+    short = ctypes.WinDLL("kernel32").GetShortPathNameW
+    short.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+    short.restype = wintypes.DWORD
+    buf = ctypes.create_unicode_buffer(32768)
+    size = short(str(path), buf, len(buf))
+    return Path(buf.value) if 0 < size < len(buf) else path
+
+
+def _workspace():
+    # 8.3 aliases may be disabled. Only create a new private, random directory.
+    temp = Path(tempfile.gettempdir())
+    cwd = Path.cwd()
+    fallback = [Path(cwd.anchor), Path(temp.anchor)] if os.name == "nt" else [Path("/tmp")]
+    for parent in (_short_path(temp), _short_path(cwd), *fallback):
+        if not str(parent).isascii():
+            continue
+        try:
+            return tempfile.TemporaryDirectory(prefix="inote-", dir=parent)
+        except OSError:
+            continue
+    raise RuntimeError(
+        "PostgreSQL needs a writable ASCII path. Set TEMP and TMP to a writable "
+        "folder such as C:\\InvisiNoteTemp, then restart start.cmd."
+    )
+
+
 @contextmanager
 def isolated():
-    base = postgresql_binaries.bin()
-    with tempfile.TemporaryDirectory(prefix="inote-") as work:
+    base = Path(postgresql_binaries.bin()).absolute()
+    with _workspace() as work:
         root = Path(work)
+        # initdb also uses the installation's share/ and lib/ paths during bootstrap.
+        # An ASCII data directory alone does not protect a Cyrillic Windows profile.
+        if not str(base).isascii():
+            shutil.copytree(base.parent, root / "pgsql", symlinks=os.name != "nt")
+            base = root / "pgsql" / "bin"
+        env = dict(os.environ, TEMP=work, TMP=work, TMPDIR=work, LC_ALL="C", LANG="C", LANGUAGE="C")
         pwd = secrets.token_hex(18)
         password = root / "pw"
         password.write_text(pwd + "\n", encoding="ascii")
@@ -26,7 +66,11 @@ def isolated():
         def run(name, *args):
             exe = base / (name + (".exe" if os.name == "nt" else ""))
             subprocess.run(
-                [str(exe), "-D", str(data), *args], check=True, stdout=subprocess.DEVNULL
+                [str(exe), "-D", str(data), *args],
+                check=True,
+                cwd=root,
+                env=env,
+                stdout=subprocess.DEVNULL,
             )
 
         run(
