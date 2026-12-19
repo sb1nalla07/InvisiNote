@@ -157,3 +157,11 @@ def test_clear_on_cancel(db, s):
     u.send("/cancel")
     with db.begin() as c:
         assert query(c, "SELECT flow FROM chats").one()["flow"] == {}
+
+
+def test_move_cleared_after_cancel_alarm(db):
+    u = User(db)
+    row = u.add("Подарок")
+    u.tap(row, "Перенести")
+    u.tap(row, "Не напоминать")
+    assert "Черновик" in u.send("Напомни через минуту собрать сумку")["text"]

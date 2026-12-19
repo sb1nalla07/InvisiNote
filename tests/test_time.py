@@ -29,3 +29,9 @@ def test_gift():
 )
 def test_uncertain(s):
     assert parse(s, now, "Europe/Amsterdam")[2] is None
+
+
+def test_voice_words():
+    title, d, at = parse("Напомни мне через пять дней купить подарок.", now, "Europe/Amsterdam")
+    assert (title, str(d), at) == ("купить подарок", "2026-12-12", None)
+    assert parse("Напомни через одну минуту купить подарок", now, "Europe/Amsterdam")[2] is not None
