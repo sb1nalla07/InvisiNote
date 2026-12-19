@@ -7,6 +7,7 @@ from contextlib import suppress
 from io import BytesIO
 
 from aiogram import Bot, Dispatcher
+from aiogram.exceptions import TelegramNetworkError, TelegramUnauthorizedError
 from aiogram.types import (
     BotCommand,
     CallbackQuery,
@@ -15,6 +16,7 @@ from aiogram.types import (
     LinkPreviewOptions,
     Message,
 )
+from aiogram.utils.token import TokenValidationError
 from dotenv import load_dotenv
 
 from app import db, reminders
@@ -107,6 +109,16 @@ def build(dialog, allowed):
     return dp
 
 
+async def check_telegram(bot):
+    identity = await bot.me()
+    if (await bot.get_webhook_info()).url:
+        raise SystemExit(
+            "У бота уже настроен webhook. Настройки не изменены. "
+            "Для демо создай отдельного бота через @BotFather."
+        )
+    return identity.username
+
+
 async def main(engine=None):
     load_dotenv()
     token = os.environ.get("BOT_TOKEN")
@@ -114,16 +126,21 @@ async def main(engine=None):
         raise SystemExit(
             "Задай BOT_TOKEN в .env. Для проверки без Telegram запусти python -m tools.demo"
         )
-    allowed = {int(x) for x in os.getenv("ALLOWED_IDS", "").split(",") if x.strip()}
+    try:
+        allowed = {int(x) for x in os.getenv("ALLOWED_IDS", "").split(",") if x.strip()}
+        if any(uid <= 0 for uid in allowed):
+            raise ValueError
+    except ValueError:
+        raise SystemExit("ALLOWED_IDS должен содержать числовые ID через запятую.") from None
     if engine is None:
         engine = db.engine_from_env()
         if os.getenv("RUN_MIGRATIONS") == "1":
             db.migrate(engine)
-    db.recover(engine)
     api = Gateway(os.getenv("GROQ_API_KEY", ""))
     dialog = Dialog(engine, api)
     dp = build(dialog, allowed)
     async with Bot(token) as bot:
+        username = await check_telegram(bot)
         await bot.set_my_commands(
             [
                 BotCommand(command=c, description=t)
@@ -136,7 +153,15 @@ async def main(engine=None):
                 ]
             ]
         )
-        await bot.delete_webhook(drop_pending_updates=False)
+        db.recover(engine)
+        print(f"Telegram подключён. Открой https://t.me/{username} и отправь /start.", flush=True)
+        print("Доступ по списку ALLOWED_IDS." if allowed else "Доступ открыт в личных чатах.")
+        print(
+            "Для ИИ и голоса выбери /ai → Включить ИИ. Проверь источник шага в черновике."
+            if api.key
+            else "Без Groq доступны текстовые задачи с шаблонами."
+        )
+        print("До получения напоминания оставь окно открытым. Остановка Ctrl+C.", flush=True)
         worker = asyncio.create_task(reminders.run(engine, lambda uid, out: send(bot, uid, out)))
         try:
             await dp.start_polling(
@@ -156,6 +181,10 @@ def run(engine=None):
     logging.getLogger("aiogram").setLevel(logging.CRITICAL)
     try:
         asyncio.run(main(engine))
+    except TokenValidationError, TelegramUnauthorizedError:
+        raise SystemExit("Проверь BOT_TOKEN. Скопируй токен целиком у @BotFather.") from None
+    except TelegramNetworkError:
+        raise SystemExit("Нет соединения с Telegram. Проверь сеть и повтори запуск.") from None
     except Exception as error:  # noqa: BLE001 - avoid printing URLs with secrets
         raise SystemExit(
             f"Ошибка запуска ({type(error).__name__}). Проверь сеть, ключи и миграции."

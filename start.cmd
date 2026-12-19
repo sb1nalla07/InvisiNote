@@ -40,7 +40,7 @@ echo ok> "%ENV_DIR%\ready-pg18-v1"
 :menu
 echo 1. Local P1 demo - no keys
 echo 2. Run tests
-echo 3. Telegram + Groq - temporary database, two keys required
+echo 3. Telegram - temporary database, bot token required, Groq optional
 echo 4. Telegram - persistent PostgreSQL configured in .env
 choice /c 1234 /n /m "Select 1-4: "
 if errorlevel 5 goto failed
