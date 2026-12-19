@@ -276,7 +276,7 @@ class Turn:
             return msg(
                 f"Когда напомнить о деле «{t['title']}»? Например, завтра в 19:00 ({t['zone']}). Старое время действует до ввода нового. Отмена — /cancel."
             )
-        if self.f.get("key") == b:
+        if self.f.get("key", "").startswith(f"t:move:{tid}:"):
             self.f = {}
         if act == "delete":
             db.query(self.c, "DELETE FROM tasks WHERE id=:tid AND owner=:u", **args)

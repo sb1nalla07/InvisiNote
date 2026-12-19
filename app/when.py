@@ -44,8 +44,31 @@ def localize(day, clock, z):
     return options.pop()
 
 
+NUMBERS = {
+    "один": 1,
+    "одну": 1,
+    "два": 2,
+    "две": 2,
+    "три": 3,
+    "четыре": 4,
+    "пять": 5,
+    "шесть": 6,
+    "семь": 7,
+    "восемь": 8,
+    "девять": 9,
+    "десять": 10,
+}
+WORDS = re.compile(
+    r"\bчерез\s+("
+    + "|".join(NUMBERS)
+    + r")(?=\s+(?:день|дня|дней|минуту|минуты|минут|час|часа|часов)\b)",
+    re.IGNORECASE,
+)
+
+
 def parse(text, now, tz, base=None):
     """Return title, desired day, UTC signal. Invalid dates never become a valid alarm."""
+    text = WORDS.sub(lambda m: "через " + str(NUMBERS[m[1].lower()]), text)
     z = ZoneInfo(tz)
     today = now.astimezone(z).date()
     days = list(DAY.finditer(text))
