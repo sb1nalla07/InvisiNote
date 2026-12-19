@@ -6,15 +6,16 @@ import socket
 import subprocess
 import tempfile
 from contextlib import contextmanager
-from importlib.util import find_spec
 from pathlib import Path
+
+import postgresql_binaries
 
 from app.db import make_engine, migrate
 
 
 @contextmanager
 def isolated():
-    base = Path(find_spec("pgserver").origin).parent / "pginstall" / "bin"
+    base = postgresql_binaries.bin()
     with tempfile.TemporaryDirectory(prefix="inote-") as work:
         root = Path(work)
         pwd = secrets.token_hex(18)

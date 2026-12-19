@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 .venv/
+.venv314/
 .idea/
 .vscode/
 __pycache__/
