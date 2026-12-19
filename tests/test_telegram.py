@@ -58,12 +58,29 @@ def test_dispatch(db):
 
 
 def test_voice_before_fast_followup(db):
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    import httpx
+
     from app.ai import Gateway
+    from app.reminders import deliver
+
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.path)
+        if request.url.path.endswith("/transcriptions"):
+            assert b"voice.ogg" in request.content
+            return httpx.Response(200, json={"text": "Купить подарок завтра."})
+        assert json.loads(json.loads(request.content)["messages"][1]["content"]) == {
+            "task": "Купить подарок"
+        }
+        result = json.dumps({"action": "Выбрать две идеи", "minutes": 3, "clarify": False})
+        return httpx.Response(200, json={"choices": [{"message": {"content": result}}]})
 
     async def scenario():
-        dialog = Dialog(db, Gateway("test"))
-        dialog.api.hear = lambda *_: "Купить подарок завтра."
-        dialog.api.suggest = lambda *_: ("Выбрать две идеи", "тест")
+        dialog = Dialog(db, Gateway("test", httpx.MockTransport(respond)))
         dp = build(dialog, {17})
         bot = Bot("12:" + "x" * 35)
         bot.send_message = AsyncMock()
@@ -108,6 +125,31 @@ def test_voice_before_fast_followup(db):
             assert "Черновик · Купить подарок" in texts[2] and "18:00" in texts[2]
             with db.connect() as c:
                 assert c.exec_driver_sql("SELECT count(*) FROM alarms").scalar() == 0
+            assert "Источник · GPT-OSS" in texts[2] and "Выбрать две идеи" in texts[2]
+            keyboard = bot.send_message.await_args.kwargs["reply_markup"]
+            button = keyboard.inline_keyboard[0][0]
+            bot.session.make_request = AsyncMock(return_value=True)
+            for i in [3, 4]:
+                callback = {
+                    "id": str(i),
+                    "from": {"id": 17, "is_bot": False, "first_name": "Demo"},
+                    "data": button.callback_data,
+                    "chat_instance": "demo",
+                    "message": event(3, text="card").message.model_dump(by_alias=True),
+                }
+                await dp.feed_update(
+                    bot, Update.model_validate({"update_id": i, "callback_query": callback})
+                )
+            with db.connect() as c:
+                assert c.exec_driver_sql("SELECT count(*) FROM tasks").scalar() == 1
+                assert c.exec_driver_sql("SELECT count(*) FROM alarms").scalar() == 1
+            notify = AsyncMock()
+            later = datetime.now(UTC) + timedelta(days=3)
+            assert await deliver(db, notify, later)
+            assert not await deliver(db, notify, later)
+            notify.assert_awaited_once()
+            assert "Выбрать две идеи" in notify.await_args.args[1]["text"]
+            assert [path.split("/")[-1] for path in calls] == ["transcriptions", "completions"]
         finally:
             release.set()
             await bot.session.close()
