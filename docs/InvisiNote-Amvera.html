@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InvisiNote · Первый запуск на Amvera</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142f34;background:#f4f6f2;font:17px/1.53 system-ui,Arial,sans-serif}
+main,header>div{max-width:870px;margin:auto;padding:0 22px}
+header{background:#123a3c;color:white;padding:38px 0 34px;border-bottom:5px solid #97e4bb}
+.brand{font-size:14px;letter-spacing:1.6px;font-weight:700;color:#a6e9c2}
+h1{font-size:clamp(29px,5vw,41px);line-height:1.16;letter-spacing:-1px;margin:17px 0 12px}
+header p{max-width:690px;color:#dcf4ea;margin:0}
+main{padding-bottom:50px}
+a{color:#006950;text-underline-offset:3px}p,ul,ol{margin:12px 0}li{margin:7px 0}ol,ul{padding-left:22px}
+section,details{margin:16px 0;padding:22px 26px;background:white;border-radius:14px;border:1px solid #d5e0dc}
+h2,summary{font-size:21px;line-height:1.32;margin:0;font-weight:720}summary{cursor:pointer}
+label{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+input{width:21px;height:21px;margin:4px 0 0;accent-color:#087258;flex-shrink:0}
+section:has(:checked){border-color:#6fbda1}section:has(:checked) h2{color:#116247}
+code{font:0.91em/1.4 Consolas,monospace;color:#164e48;padding:2px 4px;background:#eef5f2;overflow-wrap:anywhere;border-radius:4px}
+aside{background:#fff3d8;color:#624416;padding:14px 18px;font-size:16px;border-radius:10px;margin:15px 0 0}
+table{width:100%;font-size:16px;text-align:left;border-collapse:collapse;line-height:1.42;margin:16px 0}
+td,th{border-bottom:1px solid #dae4e0;padding:10px 6px;vertical-align:top}
+th{background:#f1f5f2;font-size:14px}
+#progress{display:flex;align-items:center;gap:18px;margin:23px 0;font-weight:650;font-size:15px}
+progress{flex:1;min-width:40px;height:12px;accent-color:#087258}
+footer{font-size:14px;color:#435d5c}
+@media(max-width:600px){main,header>div{padding-inline:13px}section,details{padding:16px}body{font-size:16px}h2{font-size:19px}table,tbody,td,tr{display:block}thead{display:none}td{padding:3px 0;border:none}tr{padding:8px 0;border-bottom:1px solid #dae4e0}td:nth-child(2){font-size:14px;color:#58696a}#progress{gap:9px}}
+@media print{body{font-size:11pt;background:white}header{background:white;color:#123a3c;padding:0}header p,.brand{color:#123a3c}section{break-inside:avoid;padding:12px}#progress{display:none}}
+</style></head>
+<body><header><div><div class="brand">INVISINOTE &nbsp; / &nbsp; TELEGRAM</div>
+<h1>Первый запуск на Amvera</h1>
+<p>Перенеси бота в облако, сохрани задачи в PostgreSQL и проверь одно напоминание с выключенным компьютером.</p>
+</div></header>
+<main>
+<div id="progress"><span id="status" aria-live="polite">Отметь пройденные этапы</span><progress max="7" value="0"></progress></div>
+<section><h2><label><input type="checkbox">1. Подготовь архив и аккаунт</label></h2>
+<p>Распакуй <code>InvisiNote-Amvera-Deploy.zip</code> в отдельную папку. Внутри должны быть <code>Dockerfile</code>, <code>requirements.txt</code>, <code>alembic.ini</code>, каталоги <code>app</code> и <code>migrations</code>. Также может быть виден <code>.dockerignore</code>. GitHub, установленный Docker и pgAdmin для этого способа не нужны.</p>
+<p>Открой <a href="https://cloud.amvera.ru/" target="_blank" rel="noopener">личный кабинет Amvera</a>, зарегистрируйся и заверши подтверждение по подсказкам сервиса. Проверь баланс и <a href="https://amvera.ru/pricing" target="_blank" rel="noopener">тарифы</a> перед созданием ресурсов.</p>
+<aside><b>Два платных ресурса.</b> Для учебного запуска на тарифах «Начальный» ориентир за 720 часов составляет 290 ₽ за приложение и 290 ₽ за одну реплику базы, плюс 18 ₽ за каждый ГБ хранилища PostgreSQL. При 1 ГБ получится около 598 ₽. Итог сверь в панели. После теста проверь расходы по обоим ресурсам.</aside>
+</section>
+<section><h2><label><input type="checkbox">2. Создай PostgreSQL</label></h2>
+<p>В кабинете выбери «PostgreSQL» → «Создать базу данных». Запомни выбранный регион. Скопируй значения из таблицы, чтобы затем задать только пять настроек приложения.</p>
+<table><thead><tr><th>Поле</th><th>Значение</th></tr></thead><tbody>
+<tr><td>Название проекта</td><td><code>invisinote-db</code></td></tr>
+<tr><td>Имя создаваемой БД</td><td><code>invisinote</code></td></tr>
+<tr><td>Имя пользователя</td><td><code>invisibot</code></td></tr>
+<tr><td>Пароль пользователя</td><td>Создай отдельный длинный случайный пароль. Сохрани в менеджере паролей.</td></tr>
+<tr><td>Размер кластера</td><td>1 реплика для демо</td></tr>
+<tr><td>Superuser Access</td><td>Оставь выключенным</td></tr>
+</tbody></table>
+<p>Нажми «Завершить». Дождись статуса «PostgreSQL запущен». В «Доменах» базы скопируй <b>внутреннее имя для чтения и записи</b> с окончанием <code>-rw</code>. Например, <code>cnpg-invisinote-db-rw</code>. Используй именно имя из своей панели. Внешний доступ к базе оставь выключенным.</p>
+</section>
+<section><h2><label><input type="checkbox">3. Останови локального бота и загрузи код</label></h2>
+<p>Если в режиме 3 есть важные задачи, сначала выпиши их и дождись нужных напоминаний. При остановке временная база удалится. Данные и настройки диалога в облако автоматически не переносятся.</p>
+<ol><li>В окне бота на ПК нажми Ctrl+C. Не запускай режим 3 или 4 с этим токеном, пока работает облачная копия.</li>
+<li>В Amvera создай проект типа «Приложение» с названием <code>invisinote-bot</code>. Выбери тот же регион, что и у PostgreSQL, тариф «Начальный» и один экземпляр.</li>
+<li>На шаге «Загрузка данных» перетащи <b>всё содержимое</b> распакованного архива. Проверь, что Dockerfile лежит прямо в корне, а обе папки сохранили структуру. Не загружай сам ZIP, папку-обёртку, .env или .venv314.</li></ol></section>
+<section><h2><label><input type="checkbox">4. Добавь три секрета и две переменные</label></h2>
+<p>На шаге настройки окружения или во вкладке «Переменные» выбери «Добавить переменные или секрет». Создай каждую запись отдельно. Название и значение вводятся в разные поля без кавычек, знака равенства и лишних пробелов.</p>
+<table><thead><tr><th>Имя</th><th>Тип</th><th>Значение</th></tr></thead><tbody>
+<tr><td><code>BOT_TOKEN</code></td><td>Секрет</td><td>Токен проверенного бота из @BotFather</td></tr>
+<tr><td><code>GROQ_API_KEY</code></td><td>Секрет</td><td>Твой рабочий ключ Groq для голоса и генерации шага</td></tr>
+<tr><td><code>DB_PASSWORD</code></td><td>Секрет</td><td>Пароль пользователя invisibot из шага 2, без URL-кодирования</td></tr>
+<tr><td><code>DB_HOST</code></td><td>Переменная</td><td>Внутреннее имя с окончанием -rw, без https:// и порта</td></tr>
+<tr><td><code>RUN_MIGRATIONS</code></td><td>Переменная</td><td><code>1</code> для создания таблиц в новой базе</td></tr>
+</tbody></table>
+<p>Если в шаге 2 выбрал другие имена, дополнительно задай <code>DB_USER</code> и <code>DB_NAME</code>. Порт по умолчанию 5432. Оставь <code>DATABASE_URL</code> незаданной.</p>
+<aside>До настройки <code>ALLOWED_IDS</code> доступ открыт всем, кто напишет боту в личный чат. Если знаешь свой числовой Telegram ID, добавь его сразу в <code>ALLOWED_IDS</code>. Иначе пока не публикуй ссылку. Не вставляй ключи в эту инструкцию, чат или код.</aside>
+</section>
+<section><h2><label><input type="checkbox">5. Запусти бота и проверь логи</label></h2>
+<p>Используй сборку из <code>Dockerfile</code>. Команда запуска уже внутри. Не подменяй её командой из Windows. Дополнительный YAML, публичный домен, webhook и Cron для бота не нужны. Нажми «Завершить» и проверь сначала лог сборки, затем лог приложения.</p>
+<p>Дождись строк <code>PostgreSQL подключена. Схема 001 готова.</code>, <code>Telegram подключён.</code> и <code>Постоянное хранение включено.</code></p>
+<p>Открой знакомый чат бота. Отправь <code>/id</code> и запиши свой числовой ID для следующего этапа. Затем отправь <code>/start</code>, выбери город и подключи ИИ через <code>/ai</code>. На первой проверке используй вымышленные задачи.</p>
+</section>
+<section><h2><label><input type="checkbox">6. Проверь сохранность и таймер</label></h2>
+<ol><li>Отправь «Напомни через 10 минут подготовить презентацию». Убедись, что в карточке есть источник GPT-OSS. Подтверди и проверь одну задачу через <code>/tasks</code>.</li>
+<li>В Amvera измени <code>RUN_MIGRATIONS</code> на <code>0</code>. Для закрытого показа задай <code>ALLOWED_IDS</code> со своим ID. Для нескольких участников перечисли ID через запятую. Перезапусти <b>приложение</b>, сохранив базу.</li>
+<li>Дождись готовности процесса. В Telegram проверь через <code>/tasks</code>, что задача на месте. Выключи компьютер. На телефоне дождись ровно одного сигнала, подожди ещё минуту и проверь отсутствие дубля.</li>
+<li>Отметь «Выполнена» и проверь список. Отдельно запиши короткое голосовое сообщение «Напомни купить подарок». Проверь расшифровку и вопрос о сроке, затем отправь <code>/cancel</code>.</li></ol>
+<p>При запуске после пропущенного срока ожидающее напоминание отправится с опозданием. Если перед остановкой отправка уже началась и ответ Telegram потерян, бот не повторит её автоматически. Исключённому из списка доступа пользователю сигнал не уйдёт, пока его нет в списке.</p>
+</section>
+<section><h2><label><input type="checkbox">7. Настрой резервную копию</label></h2>
+<p>В проекте PostgreSQL включи бэкапы по расписанию и проверь появление копии. Перед обновлением схемы создай отдельный бэкап. После остановки и повторного запуска кластера проверь расписание ещё раз. Восстановление создаёт отдельный сервис. Проверь его стоимость до подтверждения. Не подключай к копии второй процесс с рабочим токеном.</p>
+<p>Если демо закончилось, реши, оставлять ли ресурсы запущенными. При остановке приложения уведомления не доставляются. Перед удалением данных проверь резервную копию.</p>
+</section>
+<details open><summary>Что проверить при ошибке</summary>
+<ul><li><b>Нет Dockerfile.</b> В корень загрузили внешнюю папку вместо её содержимого.</li>
+<li><b>Ошибка PostgreSQL.</b> Проверь регион, статус кластера, имя с -rw, пароль и имена из шага 2. При сообщении о схеме проверь RUN_MIGRATIONS.</li>
+<li><b>Конфликт Telegram.</b> Останови копию на ПК и лишние реплики. При одинаковой базе новая версия ждёт старый процесс до 20 секунд. Перезапусти только приложение.</li>
+<li><b>Бот не отвечает.</b> Проверь личный чат, правильный токен и числовой ID в ALLOWED_IDS. После изменения настроек нужен перезапуск.</li>
+<li><b>Источник «шаблон».</b> Проверь /ai, ключ и журнал запросов Groq. При 429 дай квоте восстановиться. Подтверждённый таймер работает независимо от генерации шага.</li></ul></details>
+<footer><p>Инструкция для демо от 20 декабря 2026 года. Отметки хранятся на время открытия страницы. Облачный запуск проверяется в твоём аккаунте.</p>
+<a href="https://docs.amvera.ru/applications/quick-start.html">Создание проекта</a> · <a href="https://docs.amvera.ru/databases/postgreSQL.html">PostgreSQL</a> · <a href="https://docs.amvera.ru/applications/configuration/variables.html">Секреты</a> · <a href="https://docs.amvera.ru/applications/configuration/docker.html">Docker</a></footer>
+</main><script>
+const boxes = Array.from(document.querySelectorAll('input'));
+function refresh(){
+ const n = boxes.filter(b=>b.checked).length;
+ document.querySelector('progress').value=n;
+ document.getElementById('status').textContent='Пройдено этапов — '+n+' из '+boxes.length;
+}
+boxes.forEach(b=>b.addEventListener('change',refresh));refresh();
+</script></body></html>
