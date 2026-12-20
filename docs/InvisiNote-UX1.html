@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InvisiNote · Обновление бота в Amvera</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f5;color:#172e32;font:17px/1.53 system-ui,sans-serif}
+header{background:#113f41;color:#fff;padding:36px 0 42px}main,header div{width:min(800px,92%);margin:auto}main{margin-top:-17px;padding-bottom:48px}
+h1{font-size:clamp(28px,5vw,39px);line-height:1.16;letter-spacing:-.04em;margin:8px 0 13px}header b{font-size:14px;letter-spacing:.1em;color:#9be2ca}
+p{margin:.65em 0}section,aside{background:white;border:1px solid #dfe6e2;padding:20px 24px;margin-bottom:14px;border-radius:16px}
+aside{background:#fff3d4;color:#523d16}h2{font-size:21px;margin:0 0 10px;line-height:1.32}
+code{font: .92em ui-monospace,monospace;background:#e8f1ef;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+a{color:#006457}header p{color:#d5eeea}label{display:flex;align-items:start;gap:12px;cursor:pointer}input{flex:none;width:21px;height:21px;accent-color:#147664;margin:3px 0}
+progress{width:100%;height:13px;accent-color:#147664}ol{padding-left:22px}li{margin:9px 0}small{color:#496064}
+@media(max-width:550px){section,aside{padding:17px}body{font-size:16px}}@media print{section,aside{break-inside:avoid}header{background:white;color:black}header p,header b{color:#334}}
+</style></head>
+<body><header><div><b>INVISINOTE · UX-1</b>
+<h1>Как обновить бота в Amvera</h1>
+<p>Для уже работающего приложения и PostgreSQL. Схема 001 остаётся прежней. Компьютер для работы таймера не нужен.</p></div></header>
+<main>
+<section><strong id="counter" aria-live="polite">Проверка обновления</strong><progress value="0" max="5"></progress>
+<p>На этой странице можно отмечать выполненные шаги. Отметки действуют до закрытия страницы.</p></section>
+<aside><strong>Перед началом.</strong> Дождись ближайших важных напоминаний. Во время перезапуска они могут задержаться. Не запускай второй экземпляр с тем же токеном. При настроенном ключе Groq теперь автоматически получает текст дела для подсказки и голос для распознавания, даже если раньше ИИ был отключён. Предупреди участников и используй тестовые примеры.</aside>
+<section><h2><label><input type="checkbox">1. Открой проект приложения</label></h2>
+<p>В <a href="https://cloud.amvera.ru/projects/applications" target="_blank" rel="noopener">кабинете Amvera</a> выбери «Приложения» → <b>invisinote-bot</b>. Вкладка PostgreSQL для этого обновления не понадобится. Оставь параметры базы, пароль и ключи без изменений.</p>
+<p>Распакуй <code>InvisiNote-UX1-Deploy.zip</code> в новую папку. Для возврата к предыдущей версии сохрани прежнюю рабочую сборку.</p></section>
+<section><h2><label><input type="checkbox">2. Подключи HTTPS для часов</label></h2>
+<p>В «Доменах» текущего приложения посмотри, есть ли действующий внешний HTTPS-адрес. Внутреннее имя <code>run-invisinote-bot</code> для Telegram не подходит.</p>
+<p>Если адреса нет, нажми «Добавить доменное имя», выбери подключение HTTP с доступом по HTTPS и тип «Бесплатный домен Амвера». Дождись выдачи адреса и сертификата. Скопируй внешний адрес вместе с <code>https://</code>. Порт контейнера 8080 уже задан в конфигурации.</p>
+<p>Домен ведёт на страницу определения времени. Она не предоставляет доступ к задачам. Пока новый код не загружен, страница может не открываться.</p></section>
+<section><h2><label><input type="checkbox">3. Добавь одну переменную</label></h2>
+<p>В «Переменных» приложения нажми «Добавить переменные или секрет». Создай обычную переменную <code>CLOCK_ORIGIN</code>. В значение вставь скопированный HTTPS-адрес сайта без кавычек, порта, пути <code>/clock</code> и параметров. Сохрани.</p>
+<p>Для существующей схемы 001 оставь <code>RUN_MIGRATIONS=0</code>. Сохрани прежний список <code>ALLOWED_IDS</code> и одну реплику. Переносить секреты в файлы не нужно.</p></section>
+<section><h2><label><input type="checkbox">4. Обнови файлы и проверь сборку</label></h2>
+<p>В разделе «Репозиторий» текущего приложения загрузи <b>содержимое</b> распакованной папки с заменой одноимённых файлов. В корне должны быть <code>Dockerfile</code>, <code>amvera.yaml</code>, <code>.dockerignore</code>, <code>alembic.ini</code>, <code>requirements.txt</code> и папки <code>app</code> и <code>migrations</code>. Проверь наличие <code>app/clock.html</code> и <code>app/clock.py</code>. Не загружай ZIP целиком, исходный архив с Git или .env.</p>
+<p>Запусти сборку, если она не началась автоматически. Дождись успешного лога сборки. В логе приложения ищи <code>InvisiNote | UX-1</code>, <code>Синхронизация времени включена · порт 8080</code> и <code>Telegram подключён.</code></p>
+<p>Открой внешний адрес в браузере телефона. Должно отобразиться название твоего часового пояса. Сама по себе эта проверка не меняет настройки бота.</p></section>
+<section><h2><label><input type="checkbox">5. Пройди проверку в Telegram</label></h2>
+<ol><li>Отправь <code>/start</code> в <a href="https://t.me/invisinote_bot">@invisinote_bot</a>. Под новым приветствием будет только «Мои дела». Нажми и сравни список с <code>/tasks</code>. Старые сообщения Telegram не изменяются.</li>
+<li>Отправь голосом «Напомни через три минуты подготовить презентацию». При первой задаче нажми <b>«Использовать время устройства»</b> на клавиатуре под полем ввода. Telegram может запросить разрешение на открытие. Выбирать город не нужно.</li>
+<li>Проверь распознавание, первый шаг, источник GPT-OSS, часовой пояс и время. Подтверди до истечения срока. Сверь пояс в сохранённой карточке и проверь, что в списке появилась одна новая запись.</li>
+<li>Дождись одного уведомления. Отправь вторую задачу текстом и убедись, что синхронизация больше не требуется. Отмени тестовый черновик.</li></ol></section>
+<section><h2>Если что-то пошло иначе</h2>
+<p><b>Нет кнопки времени.</b> Если пояс уже сохранён, напиши «Сверить время». Если не завершено редактирование, сначала заверши его или отмени через <code>/cancel</code>. Проверь, что видишь лог UX-1 и строку про порт 8080.</p>
+<p><b>Окно не открывается.</b> Проверь HTTPS, значение переменной и порт 8080. Пока решаешь проблему, в ответ на запрос времени можно отправить свою зону IANA текстом. После смены устройства или переезда напиши «Сверить время». Сохранённые напоминания остаются в старом поясе.</p>
+<p><b>Появился «шаблон».</b> Проверь наличие ключа Groq и доступность API. При сбое остаются ручная правка шага и таймер. При статусе 429 дождись восстановления квоты.</p>
+<p><b>Откат.</b> Верни предыдущие файлы приложения и конфигурацию порта, убери новую переменную, перезапусти одну реплику. Базу не удаляй. Если остался незаконченный ввод, отмени его после отката.</p></section>
+<small>Официальные инструкции · <a href="https://docs.amvera.ru/applications/configuration/network.html">Домены Amvera</a> · <a href="https://docs.amvera.ru/applications/configuration/docker.html">Docker и порты</a> · <a href="https://core.telegram.org/bots/webapps#keyboard-button-mini-apps">Telegram Mini Apps</a></small>
+</main><script>
+const checks=[...document.querySelectorAll('input')];
+function update(){const n=checks.filter(c=>c.checked).length;document.querySelector('progress').value=n;document.querySelector('#counter').textContent='Пройдено '+n+' из 5 шагов';}
+checks.forEach(c=>c.onchange=update);update();
+</script></body></html>
