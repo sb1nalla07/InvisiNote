@@ -209,7 +209,7 @@ async def main(engine=None):
 
 
 async def serve(engine, token, allowed, session=None):
-    api = Gateway(os.getenv("GROQ_API_KEY", ""))
+    api = Gateway(os.getenv("GROQ_API_KEY", "").strip(), demo=session is None)
     url = clock_url(os.getenv("CLOCK_ORIGIN", ""))
     dialog = Dialog(engine, api, url)
     dp = build(dialog, allowed)
@@ -231,9 +231,11 @@ async def serve(engine, token, allowed, session=None):
         print(f"Telegram подключён. Открой https://t.me/{username} и отправь /start.", flush=True)
         print("Доступ по списку ALLOWED_IDS." if allowed else "Доступ открыт в личных чатах.")
         print(
-            "ИИ и голос подключены автоматически. Проверь источник шага в черновике."
+            "ИИ и голос подключены автоматически. Проверь источник шага в сохранённой карточке."
             if api.key
-            else "Без Groq доступны текстовые задачи с шаблонами."
+            else "Без Groq доступны только демонстрационные примеры."
+            if api.demo
+            else "Нет GROQ_API_KEY. Новые задачи недоступны, сохранённые таймеры работают."
         )
         if session is None:
             print("До получения напоминания оставь окно открытым. Остановка Ctrl+C.", flush=True)
@@ -316,7 +318,7 @@ def pg_problem(error):
 
 
 def run(engine=None):
-    print("InvisiNote | UX-1 | PG-DIAG-3", flush=True)
+    print("InvisiNote | UX-2 | PG-DIAG-3", flush=True)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logging.getLogger("app.ai").setLevel(logging.INFO)
     logging.getLogger("aiogram").disabled = True

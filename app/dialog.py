@@ -8,10 +8,14 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from app import db, when
-from app.ai import Gateway
+from app.ai import INVALID, UNAVAILABLE, UNCLEAR, Gateway
 
 STALE = "Кнопка устарела или задача недоступна. Открой /tasks."
-WELCOME = "Привет! Это InvisiNote — бот для мягкого старта задач."
+WELCOME = (
+    "Привет! Это InvisiNote — бот для мягкого старта задач.\n\n"
+    "Напиши или надиктуй задачу, и я предложу сделать первый шаг на несколько минут. "
+    "После подтверждения напомню о нём один раз в выбранное время."
+)
 TASKS = [[("Мои дела", "tasks")]]
 INFO = (
     "Текст задачи и голос обрабатывает ИИ Groq. Не отправляй личные данные. "
@@ -107,6 +111,9 @@ class Turn:
         # Keep schema 001 and existing alarms intact. Never infer zone from host time.
         self.synced = self.f.pop("_device", False)
         self.clock_url = clock_url
+        # A legacy edit prompt must never turn a new message into a manual step.
+        if self.f.get("mode") == "edit":
+            self.f["mode"] = "preview"
         # Old onboarding prompts have no timestamp or device tag. They cannot
         # safely interpret "in an hour" after a deploy.
         if self.f.get("mode") == "zone" and not (self.f.get("received") or self.f.get("refresh")):
@@ -155,7 +162,7 @@ class Turn:
             return note
         # Relative dates and durations refer to the original message, even across midnight.
         created = datetime.fromisoformat(old["received"]) if old.get("received") else self.now
-        answer = self.new(pending, created)
+        answer = self.new(pending, created, old.get("suggestion"))
         if old.get("sync_tag"):
             return [note, answer]
         return answer
@@ -173,19 +180,21 @@ class Turn:
             if not self.api.key:
                 return msg("Сейчас голос недоступен. Напиши дело текстом.")
             heard = self.api.hear(self.u, *audio)
-            if not heard or heard.startswith("/"):
-                return msg(
-                    "Не удалось разобрать голос. Повтори или напиши текстом. Новых сигналов нет."
-                )
+            if not heard or heard.startswith("/") or "\x00" in heard:
+                return msg(INVALID)
             result = self.handle(heard, "", None)
+            if isinstance(result, dict) and result["text"] in (INVALID, UNCLEAR, UNAVAILABLE):
+                return result
             return [msg("Распознано · " + heard)] + (
                 result if isinstance(result, list) else [result]
             )
-        if not text or len(text) > 300 or "\x00" in text:
+        if not text or "\x00" in text:
+            return msg(INVALID)
+        if len(text) > 300:
             return msg("Напиши задачу текстом до 300 символов.")
         cmd = text.split()[0].lower()
         if cmd == "/start":
-            if self.f.get("mode") in ("edit", "change"):
+            if self.f.get("mode") == "change":
                 # Returning from an unfinished edit restores the last preview.
                 self.f["mode"] = "preview"
                 self.f["signal_day"] = (
@@ -194,16 +203,7 @@ class Turn:
                     .date()
                     .isoformat()
                 )
-            intro = (
-                "Напиши или надиктуй дело, и я с помощью ИИ Groq предложу первый шаг на пять минут."
-                if self.api.key
-                else "Напиши дело, и я предложу первый шаг на пять минут."
-            )
-            return msg(
-                f"{WELCOME}\n\n{intro} "
-                "После подтверждения напомню о нём один раз в выбранное время.",
-                TASKS,
-            )
+            return msg(WELCOME, TASKS)
         if cmd == "/help":
             return msg(INFO, TASKS)
         if cmd == "/cancel":
@@ -223,6 +223,8 @@ class Turn:
                 )
             ] or msg("Активных задач пока нет.")
         if cmd.startswith("/"):
+            if not re.fullmatch(r"/[a-z][a-z0-9_]*(?:@\w+)?", cmd):
+                return msg(INVALID)
             return msg("Не знаю такой команды. Напиши или надиктуй дело.", TASKS)
         mode = self.f.get("mode")
         if text.casefold() == "сверить время":
@@ -242,14 +244,8 @@ class Turn:
                     "Первое дело ждёт синхронизации. Для замены нажми /cancel.\n" + request["text"]
                 )
             return request
-        if not mode and (not self.tz or (self.clock_url and not self.synced)):
-            if not self.clock_url and (tz := when.zone(text)):
-                return self.set_zone(tz)
-            self.f = {"mode": "zone", "pending": text, "received": self.now.isoformat()}
-            return self.time_request()
-        if mode == "edit":
-            self.f.update(step=text, source="вручную")
-            return self.preview()
+        if not mode and not self.tz and not self.clock_url and (tz := when.zone(text)):
+            return self.set_zone(tz)
         if mode in ("time", "change", "move"):
             return self.time_reply(text)
         if mode == "preview":
@@ -259,13 +255,29 @@ class Turn:
             ]
         return self.new(text)
 
-    def new(self, text, received=None):
-        title, day, at = when.parse(text, received or self.now, self.tz)
-        if at and at <= self.now:
-            at = None
-        step, source = self.api.suggest(self.u, title, bool(self.api.key))
+    def new(self, text, received=None, suggestion=None):
+        title = when.task_title(text)
+        if not title and not any(c.isalpha() for c in text):
+            return msg(INVALID)
+        # Decide before asking for the device zone. A sync retry must not spend
+        # another model request or change the relative time of the original task.
+        if suggestion is None:
+            suggestion = self.api.suggest(self.u, title, bool(self.api.key))
+        step, source = suggestion
         if not step:
             return msg(source)
+        created = received or self.now
+        if not self.tz or (self.clock_url and not self.synced):
+            self.f = {
+                "mode": "zone",
+                "pending": text,
+                "received": created.isoformat(),
+                "suggestion": suggestion,
+            }
+            return self.time_request()
+        _, day, at = when.parse(text, created, self.tz)
+        if at and at <= self.now:
+            at = None
         self.f = {
             "id": uuid4().hex,
             "title": title,
@@ -332,12 +344,15 @@ class Turn:
         f = self.f
         tag = secrets.token_hex(6)
         f.update(mode="preview", tag=tag)
-        at = when.show(datetime.fromisoformat(f["at"]), f["tz"])
+        local = datetime.fromisoformat(f["at"]).astimezone(ZoneInfo(f["tz"]))
+        at = local.strftime("%d.%m.%Y в %H:%M:%S" if local.second else "%d.%m.%Y в %H:%M")
         return msg(
-            f"Черновик · {f['title']}\nЖелаемый старт · {when.daystr(f['day'])}\nНапомнить · {at} · {f['tz']}\nПервый шаг · {f['step']}\nИсточник · {f['source']}",
+            f"Черновик\nЗадача: {f['title']}\n"
+            f"Желаемый старт: {when.daystr(f['day'])}\n"
+            f"Напомнить: {at} ({f['tz']})",
             [
                 [("Подтвердить", "d:yes:" + tag)],
-                [("Изменить шаг", "d:step:" + tag), ("Изменить время", "d:time:" + tag)],
+                [("Изменить время", "d:time:" + tag)],
                 [("Заново", "d:new:" + tag), ("Отменить", "d:no:" + tag)],
             ],
         )
@@ -353,14 +368,11 @@ class Turn:
             return msg(
                 "Черновик отменён." if act == "no" else "Отправь исправленную задачу целиком."
             )
-        if act == "step":
-            f["mode"] = "edit"
-            return msg("Напиши свой первый шаг до пяти минут.")
+        if act not in ("yes", "time"):
+            return msg(STALE)
         if act == "time" or datetime.fromisoformat(f["at"]) <= self.now:
             f["mode"] = "change"
             return self.ask_time()
-        if act != "yes":
-            return msg(STALE)
         t = db.confirm(self.c, self.u, f)
         self.f = {}
         return card(t, "Сохранено · ")

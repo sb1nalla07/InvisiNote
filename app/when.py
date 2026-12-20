@@ -108,6 +108,24 @@ def uncertain_clock(text):
     )
 
 
+def task_title(text):
+    """Extract the same title before device sync and after receiving the timezone."""
+    text = normalize(text)
+    # A clock with an ambiguous suffix still needs clarification, but the
+    # suffix isn't part of the task sent to the model.
+    text = re.sub(
+        r"(\d{1,2}:\d{2})(?::\d{2}|\s+(?:или|либо)\s+(?:в\s+)?\d{1,2}(?::\d{2})?|\s+(?:по москве|по мск|мск|utc|gmt))\b",
+        r"\1",
+        text,
+        flags=re.IGNORECASE,
+    )
+    title = re.sub(r"^\s*(напомни(?:\s+мне)?|нужно)\b", "", text, flags=re.IGNORECASE)
+    for pat in [DAY, CLOCK, REL]:
+        title = pat.sub(" ", title)
+    title = " ".join(title.split()).strip(" ,.!—-")
+    return title
+
+
 def parse(text, now, tz, base=None):
     """Return title, desired day, UTC signal. Invalid dates never become a valid alarm."""
     text = normalize(text)
@@ -116,10 +134,7 @@ def parse(text, now, tz, base=None):
     days = list(DAY.finditer(text))
     clocks = list(CLOCK.finditer(text))
     rel = list(REL.finditer(text))
-    title = re.sub(r"^\s*(напомни(?:\s+мне)?|нужно)\b", "", text, flags=re.IGNORECASE)
-    for pat in [DAY, CLOCK, REL]:
-        title = pat.sub(" ", title)
-    title = " ".join(title.split()).strip(" ,.!—-")
+    title = task_title(text)
     if (
         (clocks and uncertain_clock(text))
         or len(days) > 1

@@ -76,7 +76,7 @@ def test_voice_before_fast_followup(db):
         assert json.loads(json.loads(request.content)["messages"][1]["content"]) == {
             "task": "Купить подарок"
         }
-        result = json.dumps({"action": "Выбрать две идеи", "minutes": 3, "clarify": False})
+        result = json.dumps({"action": "Выбрать две идеи", "minutes": 3, "status": "task"})
         return httpx.Response(200, json={"choices": [{"message": {"content": result}}]})
 
     async def scenario():
@@ -121,10 +121,10 @@ def test_voice_before_fast_followup(db):
             await asyncio.gather(first, second)
             texts = [call.args[1] for call in bot.send_message.await_args_list]
             assert "Распознано" in texts[0] and "во сколько" in texts[1]
-            assert "Черновик · Купить подарок" in texts[2] and "18:00" in texts[2]
+            assert "Черновик\nЗадача: Купить подарок" in texts[2] and "18:00" in texts[2]
             with db.connect() as c:
                 assert c.exec_driver_sql("SELECT count(*) FROM alarms").scalar() == 0
-            assert "Источник · GPT-OSS" in texts[2] and "Выбрать две идеи" in texts[2]
+            assert "Источник" not in texts[2] and "Выбрать две идеи" not in texts[2]
             keyboard = bot.send_message.await_args.kwargs["reply_markup"]
             button = keyboard.inline_keyboard[0][0]
             bot.session.make_request = AsyncMock(return_value=True)
@@ -142,12 +142,17 @@ def test_voice_before_fast_followup(db):
             with db.connect() as c:
                 assert c.exec_driver_sql("SELECT count(*) FROM tasks").scalar() == 1
                 assert c.exec_driver_sql("SELECT count(*) FROM alarms").scalar() == 1
+            saved = bot.send_message.await_args_list[3].args[1]
+            assert "Источник · GPT-OSS" in saved and "Выбрать две идеи" in saved
             notify = AsyncMock()
             later = datetime.now(UTC) + timedelta(days=3)
             assert await deliver(db, notify, later)
             assert not await deliver(db, notify, later)
             notify.assert_awaited_once()
-            assert "Выбрать две идеи" in notify.await_args.args[1]["text"]
+            assert notify.await_args.args[1]["text"] == (
+                "Купить подарок\nПредлагаю сделать первый шаг: Выбрать две идеи. "
+                "Займёт у вас около 3 минут."
+            )
             assert [path.split("/")[-1] for path in calls] == ["transcriptions", "completions"]
         finally:
             release.set()

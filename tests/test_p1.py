@@ -47,8 +47,8 @@ def test_ac01(db):
     assert "12.12.2026" in u.send("Напомни через 5 дней купить подарок")["text"]
     draft = u.send("18:00")
     assert count(db) == (0, 0)
-    u.tap(draft, "Изменить шаг")
-    updated = u.send("Посмотреть идеи подарков 5 минут")
+    u.tap(draft, "Изменить время")
+    updated = u.send("18:00")
     assert u.tap(draft, "Подтвердить")["text"] == STALE
     saved = u.tap(updated, "Подтвердить")
     assert "12.12.2026 в 18:00" in saved["text"]
@@ -58,7 +58,12 @@ def test_ac01(db):
         asyncio.run(deliver(db, send, DUE + timedelta(minutes=minute)))
         assert send.await_count == total
     owner, m = send.await_args.args
-    assert owner == 101 and "купить подарок" in m["text"] and "идеи подарков" in m["text"]
+    assert (
+        owner == 101
+        and "купить подарок" in m["text"]
+        and "идеи подарков" in m["text"]
+        and "около 5 минут." in m["text"]
+    )
     assert "отмечен" in u.tap(m, "Начал(а)")["text"]
     u.tap(u.send("/tasks"), "Выполнена")
     assert "пока нет" in u.send("/tasks")["text"]
@@ -172,7 +177,7 @@ def test_day_clarification_and_separate_signal(db):
     assert "08.12.2026 в 16:00" in draft["text"]
     u.tap(draft, "Изменить время")
     revised = u.send("послезавтра в 19:00")
-    assert "старт · 08.12.2026" in revised["text"] and "09.12.2026 в 19:00" in revised["text"]
+    assert "старт: 08.12.2026" in revised["text"] and "09.12.2026 в 19:00" in revised["text"]
 
 
 def test_expired_before_confirmation(db):

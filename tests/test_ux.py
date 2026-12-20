@@ -82,11 +82,13 @@ def test_old_account_automatic_ai_and_first_voice(db):
     api.suggest = Mock(return_value=("Открыть каталог · 2 мин", "GPT-OSS"))
     d = Dialog(db, api, URL)
     recap, req = d.handle(7, now=NOW, audio=(b"ogg", 2))
-    assert TASK in recap["text"] and not api.suggest.called
+    assert TASK in recap["text"]
+    api.suggest.assert_called_once_with(7, "купить подарок", True)
     draft = push(d, device_data=request_tag(req) + ":Europe/Amsterdam")
     api.suggest.assert_called_once_with(7, "купить подарок", True)
-    assert "GPT-OSS" in draft["text"] and "Europe/Amsterdam" in draft["text"]
-    assert "Сохранено" in push(d, button=draft["rows"][0][0][1])["text"]
+    assert "GPT-OSS" not in draft["text"] and "Europe/Amsterdam" in draft["text"]
+    saved = push(d, button=draft["rows"][0][0][1])["text"]
+    assert "Сохранено" in saved and "GPT-OSS" in saved
     before = alarms(db)
     req = push(d, "Сверить время")
     note = push(d, device_data=request_tag(req) + ":Asia/Tokyo")
@@ -267,8 +269,8 @@ def test_legacy_unfinished_onboarding_never_retimes_old_text(db):
     assert "12:05" in draft["text"] and not alarms(db)
 
 
-@pytest.mark.parametrize("action", ["Изменить шаг", "Изменить время"])
-def test_restart_cannot_silently_edit_existing_draft(db, action):
+def test_restart_cannot_silently_edit_existing_draft(db):
+    action = "Изменить время"
     d = Dialog(db)
     original = push(d, TASK, browser_zone="Europe/Moscow")
     key = next(value for row in original["rows"] for label, value in row if label == action)
