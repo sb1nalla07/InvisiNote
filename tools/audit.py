@@ -4,12 +4,14 @@ import re
 import subprocess
 from pathlib import Path
 
+CLIENT_KEYS = (b"GROQ_API_KEY", b"BOT_TOKEN", b"DATABASE_URL", b"DB_PASSWORD")
 PATTERNS = [
+    rb"\b(?:gh[pousr]_|github_pat_)[a-zA-Z0-9_]{26,}",
     rb"gsk_[a-zA-Z0-9_-]{20,}",
     rb"\b\d{7,13}:[\w-]{30,}",
     rb"(?i)postgres(?:ql)?(?:\+psycopg)?://[^\s:/]+:[^\s@{}]+@",
     rb"-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----",
-    rb"(?m)^(?:GROQ_API_KEY|BOT_TOKEN|DATABASE_URL)[ \t]*=[ \t]*[^\s#]",
+    rb"(?m)^(?:GROQ_API_KEY|BOT_TOKEN|DATABASE_URL|DB_PASSWORD|GH_TOKEN|GITHUB_TOKEN)[ \t]*=[ \t]*[^\s#]",
 ]
 
 
@@ -41,8 +43,13 @@ def main():
         subprocess.run(["git", "check-ignore", "-q", "--no-index", ".env"], check=False).returncode
         == 0
     )
-    page = Path("tools/demo.html").read_bytes()
-    safe = not any(k in page for k in (b"GROQ_API_KEY", b"BOT_TOKEN", b"DATABASE_URL"))
+    clients = [
+        Path("tools/demo.html"),
+        Path("app/clock.html"),
+        *Path("landing").glob("*.html"),
+        *Path("landing").glob("*.js"),
+    ]
+    safe = all(not any(k in page.read_bytes() for k in CLIENT_KEYS) for page in clients)
     print(
         f"commits={len(revisions)} blobs={len(seen)} .env_ignored={ignored} hits={len(hits)} html_no_credentials={safe}"
     )
