@@ -14,7 +14,7 @@ from tools.isolated import cluster
 START = datetime(2026, 12, 20, 12, tzinfo=UTC)
 
 
-def transfer(engine, program, *args):
+def transfer(engine, program, *args, data=None):
     url = engine.url
     assert url.host == "127.0.0.1" and url.username == "localtest"
     env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
@@ -35,6 +35,7 @@ def transfer(engine, program, *args):
             *args,
         ],
         env=env,
+        input=data,
         check=True,
         stdout=subprocess.PIPE,
         timeout=45,
@@ -49,7 +50,7 @@ def snapshot(engine):
         ).all()
 
 
-def test_restore_in_separate_cluster(tmp_path):
+def test_restore_in_separate_cluster():
     with cluster() as (source, _), cluster() as (target, _):
         assert source.url.port != target.url.port
         db.prepare(source, True)
@@ -66,9 +67,8 @@ def test_restore_in_separate_cluster(tmp_path):
         expected = snapshot(source)
         assert len(expected) == 2 and expected[0][-1] != expected[1][-1]
         assert all(row.state == "waiting" for row in expected)
-        archive = tmp_path / "synthetic.dump"
-        archive.write_bytes(transfer(source, "pg_dump", "-Fc"))
-        transfer(target, "pg_restore", "--single-transaction", "--no-owner", str(archive))
+        archive = transfer(source, "pg_dump", "-Fc")
+        transfer(target, "pg_restore", "--single-transaction", "--no-owner", data=archive)
         db.prepare(target, False)
         assert snapshot(target) == expected
         for owner, other in [(301, 302), (302, 301)]:
