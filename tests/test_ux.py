@@ -252,3 +252,28 @@ def test_ambiguous_time_never_confirmable(db, when):
     reply = push(d, "Написать отчёт " + when, browser_zone="Europe/Amsterdam")
     assert not reply["rows"] and "Когда напомнить" in reply["text"]
     assert not alarms(db)
+
+
+def test_legacy_unfinished_onboarding_never_retimes_old_text(db):
+    with db.begin() as c:
+        c.exec_driver_sql(
+            """INSERT INTO chats(owner,flow) VALUES(7,'{"mode":"zone","pending":"Купить подарок через минуту"}')"""
+        )
+    d = Dialog(db, clock_url=URL)
+    push(d, "/start")
+    tag = request_tag(push(d, "Подготовить портфолио через 5 минут"))
+    draft = push(d, device_data=tag + ":UTC")
+    assert "портфолио" in draft["text"] and "подарок" not in draft["text"]
+    assert "12:05" in draft["text"] and not alarms(db)
+
+
+@pytest.mark.parametrize("action", ["Изменить шаг", "Изменить время"])
+def test_restart_cannot_silently_edit_existing_draft(db, action):
+    d = Dialog(db)
+    original = push(d, TASK, browser_zone="Europe/Moscow")
+    key = next(value for row in original["rows"] for label, value in row if label == action)
+    push(d, button=key)
+    assert push(d, "/start")["rows"] == [[("Мои дела", "tasks")]]
+    actual = push(d, "Забрать ключи в 16:00 завтра")
+    assert actual["text"] == original["text"]
+    assert not alarms(db)

@@ -5,6 +5,7 @@ import re
 import secrets
 from datetime import UTC, date, datetime
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from app import db, when
 from app.ai import Gateway
@@ -106,7 +107,9 @@ class Turn:
         # Keep schema 001 and existing alarms intact. Never infer zone from host time.
         self.synced = self.f.pop("_device", False)
         self.clock_url = clock_url
-        if self.f == {"mode": "zone"}:
+        # Old onboarding prompts have no timestamp or device tag. They cannot
+        # safely interpret "in an hour" after a deploy.
+        if self.f.get("mode") == "zone" and not (self.f.get("received") or self.f.get("refresh")):
             self.f = {}
 
     def time_request(self):
@@ -182,9 +185,22 @@ class Turn:
             return msg("Напиши задачу текстом до 300 символов.")
         cmd = text.split()[0].lower()
         if cmd == "/start":
-            intro = "Напиши или надиктуй дело" if self.api.key else "Напиши дело"
+            if self.f.get("mode") in ("edit", "change"):
+                # Returning from an unfinished edit restores the last preview.
+                self.f["mode"] = "preview"
+                self.f["signal_day"] = (
+                    datetime.fromisoformat(self.f["at"])
+                    .astimezone(ZoneInfo(self.f["tz"]))
+                    .date()
+                    .isoformat()
+                )
+            intro = (
+                "Напиши или надиктуй дело, и я с помощью ИИ Groq предложу первый шаг на пять минут."
+                if self.api.key
+                else "Напиши дело, и я предложу первый шаг на пять минут."
+            )
             return msg(
-                f"{WELCOME}\n\n{intro}, и я предложу первый шаг на пять минут. "
+                f"{WELCOME}\n\n{intro} "
                 "После подтверждения напомню о нём один раз в выбранное время.",
                 TASKS,
             )
@@ -220,7 +236,12 @@ class Turn:
         if mode == "zone":
             if tz := when.zone(text):
                 return self.set_zone(tz)
-            return self.time_request()
+            request = self.time_request()
+            if self.f.get("pending"):
+                request["text"] = (
+                    "Первое дело ждёт синхронизации. Для замены нажми /cancel.\n" + request["text"]
+                )
+            return request
         if not mode and (not self.tz or (self.clock_url and not self.synced)):
             if not self.clock_url and (tz := when.zone(text)):
                 return self.set_zone(tz)
@@ -232,7 +253,10 @@ class Turn:
         if mode in ("time", "change", "move"):
             return self.time_reply(text)
         if mode == "preview":
-            return msg("Есть черновик. Подтверди его или отмени через /cancel.")
+            return [
+                msg("У тебя уже есть черновик. Чтобы заменить его, нажми «Заново»."),
+                self.preview(),
+            ]
         return self.new(text)
 
     def new(self, text, received=None):
