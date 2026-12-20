@@ -203,6 +203,61 @@ async def serve(engine, token, allowed, session=None):
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def pg_problem(error):
+    """Use a fixed list of hints. Driver text may contain credentials, SQL or a DSN."""
+    original = getattr(error, "orig", None)
+    state = getattr(original, "sqlstate", None)
+    detail = str(original).casefold()
+
+    def matches(*fragments):
+        return any(part in detail for part in fragments)
+
+    if state in ("28P01", "28000") or matches(
+        "password authentication failed",
+        "no password supplied",
+        "не прошёл проверку",
+        "не прошел проверку",
+        "аутентификац",
+        "проверку подлинности",
+        "authentication failed",
+    ):
+        return "PG-AUTH", "Сверь DB_USER и секрет DB_PASSWORD с учётной записью PostgreSQL."
+    if state == "3D000" or (
+        matches("database ", "база данных") and matches("does not exist", "не существует")
+    ):
+        return "PG-NAME", "Укажи в DB_NAME имя созданной базы, а не название проекта Amvera."
+    if state == "42501" or matches("permission denied", "недостаточно прав", "нет доступа"):
+        return "PG-RIGHTS", "Проверь DB_USER и его права на схему и таблицы базы InvisiNote."
+    if state == "25006" or matches("read-only", "только для чтения"):
+        return "PG-READONLY", "Для DB_HOST выбери внутренний адрес для записи с окончанием -rw."
+    if state in ("42P01", "3F000", "42P07", "42703", "42710"):
+        return "PG-SCHEMA", "Сверь DB_NAME и состояние миграций. Не удаляй таблицы."
+    if state == "53300" or matches("too many clients", "too many connections", "connection slots"):
+        return "PG-LIMIT", "На сервере закончились доступные подключения. Проверь число реплик."
+    if state == "57P03" or matches("database system is starting", "database system is shutting"):
+        return "PG-STARTING", "Дождись готовности PostgreSQL и перезапусти приложение."
+    if matches(
+        "resolve host",
+        "could not translate host",
+        "name or service not known",
+        "name resolution",
+        "nodename nor servname",
+        "getaddrinfo",
+        "имя узла",
+        "name does not resolve",
+    ):
+        return "PG-HOST", "Не найден сервер. Сверь DB_HOST с внутренним доменом -rw и регион."
+    if matches("timeout", "timed out", "время ожидания", "тайм-аут"):
+        return "PG-TIMEOUT", "Сервер не ответил вовремя. Проверь регион, адрес и готовность базы."
+    if matches("connection refused", "отказано в соединении", "подключение отклонено"):
+        return "PG-PORT", "Сервер отклонил соединение. Проверь готовность базы и DB_PORT (5432)."
+    if matches("no pg_hba.conf", "ssl error", "certificate verify", "server does not support ssl"):
+        return "PG-ACCESS", "Проверь внутренний адрес и параметры доступа к PostgreSQL."
+    if getattr(error, "statement", None):
+        return "PG-QUERY", "Ошибка запроса. Проверь миграции и журнал PostgreSQL."
+    return "PG-CONNECT", "Проверь журнал PostgreSQL за тот же момент времени."
+
+
 def run(engine=None):
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logging.getLogger("app.ai").setLevel(logging.INFO)
@@ -210,11 +265,9 @@ def run(engine=None):
     logging.getLogger("aiogram").setLevel(logging.CRITICAL)
     try:
         asyncio.run(main(engine))
-    except SQLAlchemyError:
-        raise SystemExit(
-            "Ошибка PostgreSQL. Проверь готовность базы, регион, DB_HOST, имя базы, "
-            "пользователя, пароль и права на создание таблиц."
-        ) from None
+    except SQLAlchemyError as error:
+        code, hint = pg_problem(error)
+        raise SystemExit(f"PostgreSQL [{code}] {hint}") from None
     except TokenValidationError, TelegramUnauthorizedError:
         raise SystemExit("Проверь BOT_TOKEN. Скопируй токен целиком у @BotFather.") from None
     except TelegramNotFound as error:
