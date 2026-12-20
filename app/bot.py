@@ -7,7 +7,7 @@ from contextlib import suppress
 from io import BytesIO
 
 from aiogram import Bot, Dispatcher
-from aiogram.exceptions import TelegramNetworkError, TelegramUnauthorizedError
+from aiogram.exceptions import TelegramNetworkError, TelegramNotFound, TelegramUnauthorizedError
 from aiogram.types import (
     BotCommand,
     CallbackQuery,
@@ -187,6 +187,17 @@ def run(engine=None):
         asyncio.run(main(engine))
     except TokenValidationError, TelegramUnauthorizedError:
         raise SystemExit("Проверь BOT_TOKEN. Скопируй токен целиком у @BotFather.") from None
+    except TelegramNotFound as error:
+        method = type(error.method).__name__
+        if method == "GetMe":
+            raise SystemExit(
+                "TelegramNotFound (getMe). Не удалось найти бота. Проверь BOT_TOKEN "
+                "у @BotFather и вставь действующий токен целиком. Ключ Groq здесь не используется."
+            ) from None
+        raise SystemExit(
+            f"TelegramNotFound ({method}). Telegram не нашёл запрошенный ресурс. "
+            "Проверь настройки бота у @BotFather."
+        ) from None
     except TelegramNetworkError:
         raise SystemExit("Нет соединения с Telegram. Проверь сеть и повтори запуск.") from None
     except Exception as error:  # noqa: BLE001 - avoid printing URLs with secrets
