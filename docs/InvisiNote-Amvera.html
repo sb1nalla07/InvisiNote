@@ -34,7 +34,7 @@ footer{font-size:14px;color:#435d5c}
 <main>
 <div id="progress"><span id="status" aria-live="polite">Отметь пройденные этапы</span><progress max="7" value="0"></progress></div>
 <section><h2><label><input type="checkbox">1. Подготовь архив и аккаунт</label></h2>
-<p>Распакуй <code>InvisiNote-UX1-Deploy.zip</code> в отдельную папку. Внутри должны быть <code>Dockerfile</code>, <code>amvera.yaml</code>, <code>requirements.txt</code>, <code>alembic.ini</code>, каталоги <code>app</code> и <code>migrations</code>. Также может быть виден <code>.dockerignore</code>. GitHub, установленный Docker и pgAdmin для этого способа не нужны.</p>
+<p>Распакуй <code>InvisiNote-UX2-Deploy.zip</code> в отдельную папку. Внутри должны быть <code>Dockerfile</code>, <code>amvera.yaml</code>, <code>requirements.txt</code>, <code>alembic.ini</code>, каталоги <code>app</code> и <code>migrations</code>. Также может быть виден <code>.dockerignore</code>. GitHub, установленный Docker и pgAdmin для этого способа не нужны.</p>
 <p>Открой <a href="https://cloud.amvera.ru/" target="_blank" rel="noopener">личный кабинет Amvera</a>, зарегистрируйся и заверши подтверждение по подсказкам сервиса. Проверь баланс и <a href="https://amvera.ru/pricing" target="_blank" rel="noopener">тарифы</a> перед созданием ресурсов.</p>
 <aside><b>Два платных ресурса.</b> Для учебного запуска на тарифах «Начальный» ориентир за 720 часов составляет 290 ₽ за приложение и 290 ₽ за одну реплику базы, плюс 18 ₽ за каждый ГБ хранилища PostgreSQL. При 1 ГБ получится около 598 ₽. Итог сверь в панели. После теста проверь расходы по обоим ресурсам.</aside>
 </section>
@@ -68,12 +68,12 @@ footer{font-size:14px;color:#435d5c}
 <aside>До настройки <code>ALLOWED_IDS</code> доступ открыт всем, кто напишет боту в личный чат. Если знаешь свой числовой Telegram ID, добавь его сразу в <code>ALLOWED_IDS</code>. Иначе пока не публикуй ссылку. Не вставляй ключи в эту инструкцию, чат или код.</aside>
 </section>
 <section><h2><label><input type="checkbox">5. Запусти бота и проверь логи</label></h2>
-<p>Используй сборку из <code>Dockerfile</code>. Команда запуска уже внутри. Не подменяй её командой из Windows. Порт 8080 задан в amvera.yaml. Для автоопределения времени после первого запуска добавь бесплатный домен и CLOCK_ORIGIN по <a href="InvisiNote-UX1.html">инструкции UX-1</a>. Нажми «Завершить» и проверь сначала лог сборки, затем лог приложения.</p>
+<p>Используй сборку из <code>Dockerfile</code>. Команда запуска уже внутри. Не подменяй её командой из Windows. Порт 8080 задан в amvera.yaml. Для автоопределения времени после первого запуска добавь бесплатный домен и CLOCK_ORIGIN по <a href="InvisiNote-UX2.html">инструкции UX-2</a>. Нажми «Завершить» и проверь сначала лог сборки, затем лог приложения.</p>
 <p>Дождись строк <code>PostgreSQL подключена. Схема 001 готова.</code>, <code>Telegram подключён.</code> и <code>Постоянное хранение включено.</code></p>
 <p>Открой знакомый чат бота. Отправь <code>/id</code> и запиши свой числовой ID для следующего этапа. Затем отправь <code>/start</code> и проверь кнопку «Мои дела». Ключ Groq подключает ИИ автоматически. На первой проверке используй вымышленные задачи.</p>
 </section>
 <section><h2><label><input type="checkbox">6. Проверь сохранность и таймер</label></h2>
-<ol><li>Отправь «Напомни через 10 минут подготовить презентацию». Убедись, что в карточке есть источник GPT-OSS. Подтверди и проверь одну задачу через <code>/tasks</code>.</li>
+<ol><li>Отправь «Напомни через 10 минут подготовить презентацию». Подтверди черновик, проверь источник GPT-OSS в сохранённой карточке и одну задачу через <code>/tasks</code>.</li>
 <li>В Amvera измени <code>RUN_MIGRATIONS</code> на <code>0</code>. Для закрытого показа задай <code>ALLOWED_IDS</code> со своим ID. Для нескольких участников перечисли ID через запятую. Перезапусти <b>приложение</b>, сохранив базу.</li>
 <li>Дождись готовности процесса. В Telegram проверь через <code>/tasks</code>, что задача на месте. Выключи компьютер. На телефоне дождись ровно одного сигнала, подожди ещё минуту и проверь отсутствие дубля.</li>
 <li>Отметь «Выполнена» и проверь список. Отдельно запиши короткое голосовое сообщение «Напомни купить подарок». Проверь расшифровку и вопрос о сроке, затем отправь <code>/cancel</code>.</li></ol>
