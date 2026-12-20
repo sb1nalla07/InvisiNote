@@ -145,6 +145,7 @@ def test_start_with_db_owner_without_superuser(monkeypatch, capsys):
             "BOT_TOKEN": token,
             "GROQ_API_KEY": "",
             "ALLOWED_IDS": "101",
+            "CLOCK_ORIGIN": "",
             "RUN_MIGRATIONS": "1",
         }.items():
             monkeypatch.setenv(key, value)
@@ -165,6 +166,8 @@ def test_start_with_db_owner_without_superuser(monkeypatch, capsys):
         monkeypatch.setenv("RUN_MIGRATIONS", "0")
         asyncio.run(bot.main())
         assert polling.await_count == 2
+        commands = fake.set_my_commands.await_args.args[0]
+        assert {cmd.command for cmd in commands} == {"start", "tasks", "id", "help", "cancel"}
         output = capsys.readouterr()
         assert "Постоянное хранение включено" in output.out
         assert password not in str(output) and token not in str(output)
