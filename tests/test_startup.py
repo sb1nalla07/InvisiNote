@@ -52,3 +52,25 @@ def test_browser_is_optional(monkeypatch, capsys):
     demo.announce_ready("Running")
     assert opened == ["http://127.0.0.1:8765/"]
     assert opened[0] in capsys.readouterr().out
+
+
+def test_windows_temp_access_only_for_current_account(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    import pytest
+
+    from tools.isolated import _allow_windows_owner
+
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    root = tmp_path / "inote-test"
+    run = Mock()
+    monkeypatch.setattr(subprocess, "run", run)
+    sid = "S-1-5-21-1-2-3-1001"
+    who = Mock(return_value=f'"test-account","{sid}"\r\n'.encode("ascii"))
+    monkeypatch.setattr(subprocess, "check_output", who)
+    _allow_windows_owner(root)
+    assert run.call_args.args[0][1:] == [str(root), "/grant:r", f"*{sid}:(OI)(CI)F"]
+    who.return_value = b"invalid"
+    with pytest.raises(RuntimeError):
+        _allow_windows_owner(root)
+    run.assert_called_once()

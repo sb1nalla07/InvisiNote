@@ -1,6 +1,7 @@
 """Throwaway PostgreSQL for local demo/tests. Ignore all configured connection URLs."""
 
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -47,11 +48,32 @@ def _workspace():
     )
 
 
+def _allow_windows_owner(root):
+    """Allow initdb to use our scratch directory after it drops admin groups."""
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    identity = subprocess.check_output(
+        [str(system / "whoami.exe"), "/user", "/fo", "csv", "/nh"], timeout=10
+    )
+    sid = re.search(rb'"(S-1-\d+(?:-\d+)+)"\s*$', identity)
+    if not sid:
+        raise RuntimeError("Could not identify Windows user for temporary PostgreSQL")
+    # Explicit, inheritable access for this user only. Never change the parent
+    # TEMP directory or grant access to all local accounts.
+    subprocess.run(
+        [str(system / "icacls.exe"), str(root), "/grant:r", f"*{sid[1].decode('ascii')}:(OI)(CI)F"],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        timeout=10,
+    )
+
+
 @contextmanager
 def cluster():
     base = Path(postgresql_binaries.bin()).absolute()
     with _workspace() as work:
         root = Path(work)
+        if os.name == "nt":
+            _allow_windows_owner(root)
         # initdb also uses the installation's share/ and lib/ paths during bootstrap.
         # An ASCII data directory alone does not protect a Cyrillic Windows profile.
         if not str(base).isascii():
