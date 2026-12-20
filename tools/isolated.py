@@ -35,7 +35,9 @@ def _workspace():
     temp = Path(tempfile.gettempdir())
     cwd = Path.cwd()
     fallback = [Path(cwd.anchor), Path(temp.anchor)] if os.name == "nt" else [Path("/tmp")]
-    for parent in (_short_path(temp), _short_path(cwd), *fallback):
+    # Prefer native ASCII paths to Windows 8.3 aliases under non-ASCII profiles.
+    # An unprivileged initdb cannot always traverse private pytest ancestors.
+    for parent in dict.fromkeys((temp, cwd, _short_path(temp), _short_path(cwd), *fallback)):
         if not str(parent).isascii():
             continue
         try:
@@ -84,6 +86,9 @@ def cluster():
         password = root / "pw"
         password.write_text(pwd + "\n", encoding="ascii")
         data = root / "db"
+        # Hand initdb an existing empty directory. It can initialise it in
+        # place without walking up and trying to recreate protected parents.
+        data.mkdir()
 
         def run(name, *args):
             exe = base / (name + (".exe" if os.name == "nt" else ""))

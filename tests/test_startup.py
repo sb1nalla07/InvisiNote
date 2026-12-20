@@ -22,6 +22,9 @@ def test_cyrillic_profile(tmp_path, monkeypatch):
     def spy(command, **kwargs):
         name = Path(command[0]).stem
         if name in ("initdb", "pg_ctl"):
+            if name == "initdb":
+                data = Path(command[command.index("-D") + 1])
+                assert data.is_dir() and not any(data.iterdir())
             commands.append(name)
             assert all(part.isascii() for part in command)
             assert str(kwargs["cwd"]).isascii()
