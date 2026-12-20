@@ -1,0 +1,56 @@
+<svg viewBox="0 0 540 485" fill="none" xmlns="http://www.w3.org/2000/svg">
+<title>Улыбающийся листок в синих кедах перешагивает на следующую ступень</title>
+<defs>
+ <pattern id="grid" width="26" height="26" patternUnits="userSpaceOnUse"><path d="M26 0H0V26" stroke="#cbcafa" stroke-width="1.5"/></pattern>
+ <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><path d="M0 0V6" stroke="#202040" stroke-width="1.8"/></pattern>
+</defs>
+<circle cx="270" cy="243" r="209" fill="#e1e2ff"/>
+<circle cx="270" cy="243" r="209" fill="url(#grid)"/>
+<g stroke="#191b31" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5">
+<!-- steps -->
+<path d="M29 447H257V381H508V454H29" fill="#c6c6ff" stroke="none"/>
+<path d="M29 447H257V381H508M257 446V462"/>
+<path d="M265 391H485V405H265Z" stroke="none" fill="url(#hatch)"/>
+<ellipse cx="371" cy="379" rx="76" ry="6" stroke="none" fill="#191b31"/>
+<ellipse cx="136" cy="444" rx="58" ry="4" stroke="none" fill="#191b31"/>
+<!-- motion -->
+<path d="M96 191L57 199M108 208L30 224M78 233L57 237M129 302Q97 311 81 293" stroke-width="3"/>
+<path d="M360 100Q363 86 372 77M375 109L399 92M386 119L403 116" stroke-width="4"/>
+<!-- legs -->
+<path d="M246 261Q221 356 139 373M292 263Q369 227 357 333" stroke-width="17"/>
+<g transform="rotate(26 122 382)">
+ <path d="M121 351L162 350L158 385L119 387Z" fill="#fffdf6"/>
+ <path d="M147 354V381M154 354V381" stroke="#4242e7"/>
+ <path d="M123 352Q113 334 94 346L75 405Q81 433 102 421Q115 415 119 389L137 384Q141 381 137 365Z" fill="#4748f6"/>
+ <path d="M92 342Q97 333 105 341L88 417Q84 428 74 417Q71 399 92 342ZM90 397Q109 397 112 413Q103 433 85 420Z" fill="white"/>
+ <path d="M112 372L125 381M108 383L120 390" stroke="#fff"/>
+</g>
+<path d="M339 305L375 303L375 349H341Z" fill="white"/>
+<path d="M340 315L374 312M340 321L374 318" stroke="#4242e7"/>
+<path d="M337 338Q340 331 348 334L365 337L383 327Q394 326 404 340Q438 336 441 366L430 373H330Z" fill="#4748f6"/>
+<path d="M408 365Q409 344 425 344Q441 347 441 366Z" fill="white"/>
+<path d="M328 374V364Q373 368 440 363Q447 363 442 374Q384 381 328 374Z" fill="#fff"/>
+<path d="M388 339L381 349M400 342L394 352" stroke="white"/>
+<!-- paper -->
+<g transform="rotate(-11 260 195)">
+ <path d="M160 91H319L360 137V267Q360 283 349 283H160Q149 283 149 270V102Q149 91 160 91Z" fill="#191b31"/>
+ <path d="M156 81H310L354 127V258Q354 273 340 273H154Q141 273 141 259V96Q141 81 156 81Z" fill="#fffefa"/>
+ <path d="M310 81V116Q310 128 321 128L354 127Z" fill="#ffda57"/>
+ <path d="M172 113H216M172 125H202" stroke="#b8b8cf" stroke-width="4"/>
+ <ellipse cx="245" cy="167" rx="6" ry="13" fill="#191b31"/><ellipse cx="308" cy="167" rx="6" ry="13" fill="#191b31"/>
+ <path d="M254 190Q277 227 299 190" stroke-width="5"/>
+ <path d="M222 188H235M316 188H329" stroke="#ff966f" stroke-width="9"/>
+ <path d="M158 201Q104 199 102 245" stroke-width="13"/>
+ <path d="M111 240Q114 221 127 230Q142 244 124 257Q125 282 100 281Q78 280 79 261Q77 240 96 236Q105 231 111 240Z" fill="#ffda57"/>
+ <path d="M96 270Q86 260 94 253M110 269Q101 259 107 252" stroke-width="2.6"/>
+</g>
+<!-- arm and glove -->
+<path d="M361 184Q397 215 421 169" stroke-width="13"/>
+<path d="M412 166Q386 150 398 138Q402 134 413 144Q397 115 412 114Q419 114 426 137Q432 108 443 115Q450 118 440 145Q459 127 462 140Q464 145 452 158Q444 180 422 177Z" fill="#ffda57"/>
+<path d="M415 145Q437 144 428 162" stroke-width="3"/>
+<!-- stars -->
+<path d="M112 27Q118 70 156 73Q117 83 117 117Q110 82 75 78Q108 70 112 27Z" fill="#ffda57"/>
+<path d="M458 239Q463 271 487 272Q461 276 458 304Q454 278 430 275Q454 268 458 239Z" fill="#ffda57"/>
+<path d="M48 342L42 329M59 336L60 312M67 346L76 337" stroke-width="3"/>
+<path d="M177 416Q170 426 163 427M184 426L182 437M191 414L202 425"/>
+</g></svg>

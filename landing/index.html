@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InvisiNote — первый шаг за пять минут</title>
+<meta name="description" content="Отправь дело в Telegram. InvisiNote предложит первый шаг на пять минут и напомнит один раз, когда ты попросишь.">
+<meta property="og:title" content="InvisiNote — большое дело, маленький шаг">
+<meta property="og:description" content="Назови задачу в Telegram, выбери время и получи первый шаг на пять минут.">
+<meta property="og:type" content="website">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="wrap"><a class="brand" href="#home"><img src="mark.svg" alt="" width="42" height="42">InvisiNote</a>
+<nav aria-label="По странице"><a href="#how">Как работает</a><a href="#demo">Демо</a><a href="#faq">Вопросы</a></nav>
+<a class="beta" href="#beta">Закрытая бета</a></header>
+<main id="home">
+<section class="hero wrap">
+<div><h1>Большое дело.<br><span>Маленький шаг.<svg viewBox="0 0 550 22" aria-hidden="true" preserveAspectRatio="none"><path fill="#ffda57" d="M1 17C60 1 381 -7 549 11Q555 16 531 17Q344 6 3 22Z"/></svg></span></h1>
+<p>Напиши или надиктуй задачу в Telegram. InvisiNote предложит первый шаг на пять минут и напомнит о нём один раз в выбранное время.</p>
+<a class="cta" href="https://t.me/invisinote_bot" rel="noopener noreferrer"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.5 2.8 2.7 10.1q-2.8 1.1-.1 2l4.8 1.5 10.9-6.9q.9-.5.3.3l-8.8 8 .1 4.9 3.3-3.1 5.2 3.9q1.6 1.2 2-1L23 4.3q.3-2.1-1.5-1.5Z"/></svg>Попробовать в Telegram</a>
+<small>Для участников теста · Бесплатно</small></div>
+<img class="hero-art" src="step.svg" alt="" width="540" height="485">
+</section>
+<section id="how" class="band"><div class="wrap block">
+<div class="eyebrow">Как это работает</div>
+<h2>С чего начать?</h2>
+<p class="intro">Дело уже неделю крутится в голове. Выбери пример и посмотри, какой первый шаг предложит бот.</p>
+<div class="examples" role="group" aria-label="Выбери пример">
+<button aria-pressed="true" data-case="0">Презентация</button><button aria-pressed="false" data-case="1">Подарок</button><button aria-pressed="false" data-case="2">Портфолио</button>
+</div>
+<ol class="steps" aria-live="polite">
+<li><h3>Назови дело</h3><p id="request">«Напомни завтра в 18:00 подготовить презентацию».</p></li>
+<li><h3>Проверь первый шаг</h3><p><strong id="step">Написать заголовок первого слайда.</strong> Если хочешь, измени шаг или время. Нажми «Подтвердить».</p></li>
+<li><h3>Получи напоминание</h3><p>Завтра в 18:00 по твоему времени бот пришлёт выбранный шаг. Можно начать, перенести или просто не отвечать.</p></li>
+</ol>
+</div></section>
+<section id="demo" class="wrap block showcase">
+<div><div class="eyebrow">Демо · 55 секунд</div><h2>Одно дело <br>от начала до конца</h2><p>Посмотри, как изменить первый шаг, подтвердить задачу и получить напоминание.</p><p class="note">Запись локального прототипа без звука. Время ускорено, шаг задан вручную. В Telegram доступен и вариант с ИИ.</p></div>
+<video controls playsinline preload="none" poster="demo.jpg" src="demo.mp4" aria-label="Демонстрация на тестовой задаче о выборе подарка"></video>
+</section>
+<section class="wrap block faq" id="faq">
+<h2>Частые вопросы</h2>
+<details id="beta" open><summary>Как попасть в закрытую бету?</summary><p>Доступ пока по приглашению. Если ты в списке участников, открой <a class="bot" rel="noopener noreferrer" href="https://t.me/invisinote_bot">@invisinote_bot</a>, нажми «Старт» и выбери город. Для теста используй вымышленные задачи. Если бот молчит, уточни доступ у того, кто прислал приглашение.</p></details>
+<details><summary>Кому подойдёт InvisiNote?</summary><p>Тем, кто держит дела в голове и откладывает первый шаг. Например, студентам, которым пора начать курсовую, или разработчикам, которые давно хотят обновить портфолио.</p></details>
+<details><summary>Обязательно ли включать ИИ?</summary><p>Нет. Можно писать текстом и менять подсказки вручную. Для автоматических идей и голоса до 30 секунд и 2 МБ введи /ai и подтверди передачу данных в Groq. Отключить ИИ можно той же командой.</p></details>
+<details><summary>Что будет, если я не отвечу?</summary><p>Задача останется в /tasks. Бот напомнит повторно только по твоей просьбе. Если связь прервётся, уведомление может опоздать или не прийти. Для срочных дел поставь отдельный будильник.</p></details>
+<details id="data"><summary>Что происходит с данными?</summary><p>Страница не запрашивает текст задач, не ставит аналитические cookies и не загружает счётчики. После перехода сообщения обрабатывает Telegram. Бот хранит в PostgreSQL на Amvera твой Telegram ID, настройки, черновик, задачи и время сигналов. При включённом ИИ Groq получает текст дела для подсказки и голос для распознавания. Бот обрабатывает аудио в памяти.</p><p>Удалить активную задачу можно через /tasks → «Удалить». Отметка «Выполнена» скрывает её из списка, запись остаётся в базе. Копии могут оставаться в резервных данных и истории Telegram. Пока идёт тест, не отправляй личные или конфиденциальные сведения. По вопросам удаления данных обратись к организатору теста через канал приглашения.</p></details>
+<details><summary>Как оставить отзыв?</summary><p>Ответь тому, кто пригласил тебя в тест. Что чуть не заставило тебя бросить? Достаточно назвать этап и описать затруднение. Тексты задач и скриншоты личной переписки не нужны.</p></details>
+</section></main>
+<footer class="wrap"><a class="brand" href="#home"><img src="mark.svg" alt="" width="32" height="32">InvisiNote</a><a href="#data">Обработка данных</a><a href="#home">Наверх ↑</a></footer>
+</body></html>
