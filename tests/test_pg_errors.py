@@ -55,3 +55,50 @@ def test_real_local_connection_errors():
             with pytest.raises(SQLAlchemyError) as exc:
                 asyncio.run(open_cluster(engine.url.set(**config)))
             assert bot.pg_problem(exc.value)[0] == code
+
+
+def test_db_name_hint(monkeypatch, capsys):
+    import secrets
+
+    from psycopg import sql
+
+    password = secrets.token_hex(18)
+    with (
+        cluster() as (engine, _),
+        engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn,
+        conn.connection.driver_connection.cursor() as cur,
+    ):
+        cur.execute(
+            sql.SQL("CREATE ROLE demoapp LOGIN NOSUPERUSER PASSWORD {}").format(
+                sql.Literal(password)
+            )
+        )
+        url = engine.url.set(database="wrong", username="demoapp", password=password)
+        cur.execute("CREATE DATABASE other_owner")
+        assert "PG-EMPTY" in bot.database_hint(url)
+        cur.execute('CREATE DATABASE "Demo_Test-01" OWNER demoapp')
+        for k, v in {
+            "DB_HOST": url.host,
+            "DB_PORT": str(url.port),
+            "DB_NAME": "wrong",
+            "DB_USER": url.username,
+            "DB_PASSWORD": password,
+            "DATABASE_URL": "",
+            "BOT_TOKEN": "12:" + "x" * 35,
+            "ALLOWED_IDS": "123",
+            "RUN_MIGRATIONS": "1",
+        }.items():
+            monkeypatch.setenv(k, v)
+        monkeypatch.setattr(bot, "load_dotenv", lambda: None)
+        monkeypatch.setattr(db, "load_dotenv", lambda: None)
+        with pytest.raises(SystemExit) as exc:
+            bot.run()
+        assert str(exc.value) == "PostgreSQL [PG-NAME] [PG-FOUND] DB_NAME=Demo_Test-01"
+        logs = capsys.readouterr()
+        assert "PG-DIAG-3" in logs.out
+        assert password not in str(logs)
+        assert cur.execute("SELECT to_regclass('public.alembic_version')").fetchone()[0] is None
+        cur.execute("CREATE DATABASE second_demo OWNER demoapp")
+        assert "PG-MULTIPLE" in bot.database_hint(url)
+        cur.execute("REVOKE CONNECT ON DATABASE postgres FROM PUBLIC")
+        assert "PG-LOOKUP" in bot.database_hint(url)

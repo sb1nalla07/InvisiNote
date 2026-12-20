@@ -127,6 +127,43 @@ async def check_telegram(bot):
     return identity.username
 
 
+def database_hint(url):
+    """Read only the current role's database names. Never migrate or switch targets."""
+    probe = db.make_engine(url.set(database="postgres"))
+    try:
+        with probe.begin() as conn:
+            conn.exec_driver_sql("SET TRANSACTION READ ONLY")
+            conn.exec_driver_sql("SET LOCAL statement_timeout = '4s'")
+            names = (
+                conn.exec_driver_sql(
+                    """SELECT datname FROM pg_catalog.pg_database
+                WHERE NOT datistemplate AND datallowconn AND datname <> 'postgres'
+                  AND datdba = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)
+                  AND pg_catalog.has_database_privilege(oid, 'CONNECT')
+                ORDER BY datname LIMIT 2"""
+                )
+                .scalars()
+                .all()
+            )
+    except SQLAlchemyError:
+        return "[PG-LOOKUP] Нет доступа к каталогу. Уточни имя базы у поддержки Amvera."
+    finally:
+        probe.dispose()
+    if not names:
+        return "[PG-EMPTY] У этой роли нет доступных собственных баз. Сверь проект и DB_USER."
+    if len(names) != 1:
+        return "[PG-MULTIPLE] Несколько баз у одного владельца. Уточни имя базы InvisiNote."
+    name = names[0]
+    if (
+        not name.isprintable()
+        or name.strip() != name
+        or name == url.password
+        or name.startswith("gsk_")
+    ):
+        return "[PG-LOOKUP] Проверь имя базы в Amvera. Вывод значения скрыт."
+    return f"[PG-FOUND] DB_NAME={name}"
+
+
 async def main(engine=None):
     load_dotenv()
     token = os.environ.get("BOT_TOKEN")
@@ -147,6 +184,10 @@ async def main(engine=None):
     try:
         async with runtime.production(engine, os.getenv("RUN_MIGRATIONS") == "1") as session:
             await serve(engine, token, allowed, session)
+    except SQLAlchemyError as error:
+        if pg_problem(error)[0] == "PG-NAME" and not os.getenv("DATABASE_URL", "").strip():
+            raise SystemExit("PostgreSQL [PG-NAME] " + database_hint(engine.url)) from None
+        raise
     finally:
         engine.dispose()
 
@@ -259,6 +300,7 @@ def pg_problem(error):
 
 
 def run(engine=None):
+    print("InvisiNote | PG-DIAG-3", flush=True)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logging.getLogger("app.ai").setLevel(logging.INFO)
     logging.getLogger("aiogram").disabled = True
