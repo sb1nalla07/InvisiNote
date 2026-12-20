@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>InvisiNote · Время устройства</title>
+<script src="https://telegram.org/js/telegram-web-app.js?65"></script>
+<style>
+*{box-sizing:border-box}body{display:grid;place-items:center;min-height:90vh;margin:0;padding:24px;
+font:17px/1.45 system-ui,sans-serif;text-align:center;background:var(--tg-theme-bg-color,#f7f8fc);color:var(--tg-theme-text-color,#20243c)}
+main{max-width:380px}b{color:var(--tg-theme-link-color,#4848d7)}h1{font-size:25px;letter-spacing:-.03em}
+output{display:block;font-size:23px;font-weight:650;overflow-wrap:anywhere}
+</style></head>
+<body><main><b>InvisiNote</b><h1>Время устройства</h1>
+<output></output><p role="status">Определяю часовой пояс…</p>
+<noscript>Для определения времени нужен JavaScript.</noscript></main>
+<script>
+const statusLine = document.querySelector('[role=status]');
+try {
+  const app = window.Telegram?.WebApp;
+  const tag = new URLSearchParams(location.search).get('s');
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!zone) throw Error();
+  document.querySelector('output').textContent = zone;
+  if (/^[a-f0-9]{16}$/.test(tag || '') && app?.sendData) {
+    app.ready();
+    statusLine.textContent = 'Передаю боту только часовой пояс. Если окно не закроется, отправь показанное название в чат.';
+    app.sendData(tag + ':' + zone);
+  } else {
+    statusLine.textContent = 'Страница работает. Для синхронизации открой её кнопкой «Использовать время устройства» в чате InvisiNote.';
+  }
+} catch {
+  statusLine.textContent = 'Не удалось передать время. Вернись в чат и повтори попытку или напиши свой пояс, например Europe/Moscow.';
+}
+</script></body></html>

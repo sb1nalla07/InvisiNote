@@ -66,7 +66,12 @@ def app_for(engine, key=""):
                     pass
             else:
                 out = await asyncio.to_thread(
-                    dialog.handle, owner, payload.get("text", ""), payload.get("button", ""), now
+                    dialog.handle,
+                    owner,
+                    payload.get("text", ""),
+                    payload.get("button", ""),
+                    now,
+                    browser_zone=payload.get("deviceZone"),
                 )
             with engine.begin() as c:
                 tz = c.exec_driver_sql("SELECT zone FROM chats WHERE owner=1").scalar()

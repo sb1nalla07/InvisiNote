@@ -6,5 +6,6 @@ RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home invi
 COPY app/ app/
 COPY migrations/ migrations/
 COPY alembic.ini .
+EXPOSE 8080
 USER invis
 CMD ["python", "-m", "app.bot"]

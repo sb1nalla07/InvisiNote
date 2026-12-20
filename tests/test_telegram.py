@@ -110,7 +110,6 @@ def test_voice_before_fast_followup(db):
         try:
             dialog.handle(17, "/start")
             dialog.handle(17, "Москва")
-            dialog.handle(17, button="ai:on")
             voice = event(
                 1, voice={"duration": 3, "file_id": "x", "file_unique_id": "y", "file_size": 42}
             )

@@ -69,8 +69,6 @@ def test_ac02(db, monkeypatch):
     u = User(db, api=api)
     monkeypatch.setattr(api, "hear", lambda *_: "Купить подарок завтра")
     monkeypatch.setattr(api, "suggest", lambda *_: ("Посмотреть идеи", "тест"))
-    assert "включи /ai" in u.send(audio=(b"ogg", 2))["text"]
-    u.send(b="ai:on")
     assert "во сколько" in u.send(audio=(b"ogg", 2))["text"]
     assert count(db) == (0, 0)
     draft = u.send("18:00")
@@ -240,7 +238,6 @@ def test_change_signal_day_then_clock(db):
 def test_voice_day_preserves_clock(db, monkeypatch, reply, day):
     api = Gateway("test")
     u = User(db, api=api)
-    u.send(b="ai:on")
     heard = iter(["Напомни купить подарок в 18:00.", reply])
     monkeypatch.setattr(api, "hear", lambda *_: next(heard))
     monkeypatch.setattr(api, "suggest", lambda *_: ("Посмотреть идеи", "тест"))

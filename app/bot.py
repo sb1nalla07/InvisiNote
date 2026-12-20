@@ -13,8 +13,12 @@ from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    KeyboardButton,
     LinkPreviewOptions,
     Message,
+    ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
+    WebAppInfo,
 )
 from aiogram.utils.token import TokenValidationError
 from dotenv import load_dotenv
@@ -22,6 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app import db, reminders, runtime
 from app.ai import Gateway
+from app.clock import clock_url, serve_clock
 from app.dialog import Dialog, msg
 
 log = logging.getLogger(__name__)
@@ -37,6 +42,15 @@ def private(m, uid, allowed):
 
 
 def markup(out):
+    if out.get("remove_keyboard"):
+        return ReplyKeyboardRemove()
+    if out.get("web_app"):
+        launch = KeyboardButton(
+            text="Использовать время устройства", web_app=WebAppInfo(url=out["web_app"])
+        )
+        return ReplyKeyboardMarkup(
+            keyboard=[[launch]], resize_keyboard=True, one_time_keyboard=True
+        )
     return (
         InlineKeyboardMarkup(
             inline_keyboard=[
@@ -86,7 +100,9 @@ def build(dialog, allowed):
         # Lock before the download so a fast follow-up cannot overtake the voice.
         async with locks[user.id % len(locks)]:
             data = {"msg_id": message.message_id}
-            if message.voice:
+            if message.web_app_data:
+                data["device_data"] = message.web_app_data.data
+            elif message.voice:
                 v = message.voice
                 if not 0 < v.duration <= 30 or not v.file_size or v.file_size > 2_000_000:
                     await send(bot, user.id, msg("Запиши до 30 секунд и 2 МБ или напиши текстом."))
@@ -194,18 +210,18 @@ async def main(engine=None):
 
 async def serve(engine, token, allowed, session=None):
     api = Gateway(os.getenv("GROQ_API_KEY", ""))
-    dialog = Dialog(engine, api)
+    url = clock_url(os.getenv("CLOCK_ORIGIN", ""))
+    dialog = Dialog(engine, api, url)
     dp = build(dialog, allowed)
-    async with Bot(token) as bot:
+    async with Bot(token) as bot, serve_clock(url):
         username = await check_telegram(bot)
         await bot.set_my_commands(
             [
                 BotCommand(command=c, description=t)
                 for c, t in [
                     ("start", "Начать"),
-                    ("tasks", "Активные дела"),
-                    ("ai", "ИИ и голос"),
-                    ("zone", "Часовой пояс"),
+                    ("tasks", "Мои дела"),
+                    ("help", "О данных и времени"),
                     ("cancel", "Отменить ввод"),
                     ("id", "Мой Telegram ID"),
                 ]
@@ -215,7 +231,7 @@ async def serve(engine, token, allowed, session=None):
         print(f"Telegram подключён. Открой https://t.me/{username} и отправь /start.", flush=True)
         print("Доступ по списку ALLOWED_IDS." if allowed else "Доступ открыт в личных чатах.")
         print(
-            "Для ИИ и голоса выбери /ai → Включить ИИ. Проверь источник шага в черновике."
+            "ИИ и голос подключены автоматически. Проверь источник шага в черновике."
             if api.key
             else "Без Groq доступны текстовые задачи с шаблонами."
         )
@@ -300,7 +316,7 @@ def pg_problem(error):
 
 
 def run(engine=None):
-    print("InvisiNote | PG-DIAG-3", flush=True)
+    print("InvisiNote | UX-1 | PG-DIAG-3", flush=True)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logging.getLogger("app.ai").setLevel(logging.INFO)
     logging.getLogger("aiogram").disabled = True

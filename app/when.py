@@ -41,6 +41,15 @@ def zone(text):
     return None
 
 
+def device_zone(value):
+    """Accept an IANA name only. Never accept a raw offset or a filesystem path."""
+    if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_+/-]{1,64}", value):
+        return None
+    if value.startswith(("right/", "posix/")):
+        return None
+    return zone(value)
+
+
 def localize(day, clock, z):
     raw = datetime.combine(day, clock)
     options = set()

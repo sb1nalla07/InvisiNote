@@ -36,7 +36,7 @@ hr{margin:23px 0;border:none;border-top:1px solid #deebe8}.desc{font-size:15px;c
 <form><input aria-label="Сообщение" maxlength="300" autocomplete="off" placeholder="Напиши задачу или ответ…" autofocus><button class="primary">Отправить</button></form></section>
 <aside><div class="clock"><div class="k">Тестовое время</div><div id="time">12:00:00</div><div id="day"></div><div class="row"><button id="due">К сроку →</button><button id="later">+ 1 мин</button></div></div>
 <hr><div class="k">PostgreSQL</div><h2 id="count">Активные задачи</h2><div id="items"></div>
-<hr><div class="k">Команды</div><div class="tools" style="margin-top:12px"><button>/tasks</button><button>/ai</button><button>/cancel</button><button>/zone</button></div>
+<hr><div class="k">Команды</div><div class="tools" style="margin-top:12px"><button>/tasks</button><button>/cancel</button></div>
 <p class="desc">Часы переводятся вручную. База очищается после остановки демо.</p></aside></main>
 <script>
 const $=s=>document.querySelector(s), chat=$('#chat'),input=$('input');
@@ -53,7 +53,7 @@ async function turn(body,label){
  if(busy)return;busy=true;
  if(label)bubble({text:label},true);
  try{
- const r=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json','X-Session':'__SESSION__'},body:JSON.stringify(body)});
+ const r=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json','X-Session':'__SESSION__'},body:JSON.stringify({...body,deviceZone:Intl.DateTimeFormat().resolvedOptions().timeZone})});
  if(!r.ok)throw Error();
  const data=await r.json();data.messages.forEach(m=>bubble(m));
  $('#status').textContent=data.model?'Groq · доступен ключ':'Без API · шаблоны';

@@ -10,13 +10,12 @@ from app import db, when
 from app.ai import Gateway
 
 STALE = "Кнопка устарела или задача недоступна. Открой /tasks."
-ZONES = [
-    [("Москва", "z:Москва"), ("Амстердам", "z:Амстердам")],
-    [("UTC", "z:UTC"), ("Екатеринбург", "z:Екатеринбург")],
-]
-ZONE_TEXT = "Какой у тебя часовой пояс? Выбери город или напиши зону, например Asia/Almaty."
-HELP = "Отправь личное дело, например «Напомни через 5 дней купить подарок». Сигнал включится только после подтверждения.\n\n/tasks — мои дела   /cancel — отменить ввод\n/zone — часовой пояс   /ai — текст и голос через Groq"
-INFO = "Для подсказок в Groq передаётся название задачи, для распознавания — голос. Используй вымышленные примеры без личных данных. Аудио бот не сохраняет. Режим можно отключить через /ai."
+WELCOME = "Привет! Это InvisiNote — бот для мягкого старта задач."
+TASKS = [[("Мои дела", "tasks")]]
+INFO = (
+    "Текст задачи и голос обрабатывает ИИ Groq. Не отправляй личные данные. "
+    "Бот не хранит аудио. Для обновления времени напиши «Сверить время»."
+)
 ACTIONS = [
     ("Начал(а)", "begin"),
     ("Выполнена", "done"),
@@ -56,11 +55,22 @@ def card(t, prefix=""):
 
 
 class Dialog:
-    def __init__(self, engine, api=None):
+    def __init__(self, engine, api=None, clock_url=None):
+        self.clock_url = clock_url
         self.engine = engine
         self.api = api or Gateway()
 
-    def handle(self, owner, text="", button="", now=None, audio=None, msg_id=0):
+    def handle(
+        self,
+        owner,
+        text="",
+        button="",
+        now=None,
+        audio=None,
+        msg_id=0,
+        device_data=None,
+        browser_zone=None,
+    ):
         if not isinstance(owner, int) or owner <= 0:
             raise ValueError("private owner required")
         with self.engine.begin() as c:
@@ -68,50 +78,101 @@ class Dialog:
             user = dict(db.query(c, "SELECT * FROM chats WHERE owner=:u FOR UPDATE", u=owner).one())
             if msg_id and msg_id <= user["last_msg"]:
                 return []
-            r = Turn(c, user, now or datetime.now(UTC), self.api)
-            result = r.handle(text.strip(), button, audio)
+            r = Turn(c, user, now or datetime.now(UTC), self.api, self.clock_url)
+            if device_data is not None:
+                result = r.sync(device_data)
+            else:
+                # The local demo already runs in the device browser.
+                if browser_zone and (local := when.device_zone(browser_zone)):
+                    r.tz = local
+                result = r.handle(text.strip(), button, audio)
+            if r.synced:
+                r.f["_device"] = True
             db.query(
                 c,
-                """UPDATE chats SET flow=cast(:f as jsonb), zone=:z,ai=:a,last_msg=:mid WHERE owner=:u""",
+                """UPDATE chats SET flow=cast(:f as jsonb), zone=:z,last_msg=:mid WHERE owner=:u""",
                 u=owner,
                 f=json.dumps(r.f, ensure_ascii=False),
                 z=r.tz,
-                a=r.ai,
                 mid=msg_id or user["last_msg"],
             )
             return result if isinstance(result, list) else [result]
 
 
 class Turn:
-    def __init__(self, c, user, now, api):
+    def __init__(self, c, user, now, api, clock_url):
         self.c, self.u, self.now, self.api = c, user["owner"], now, api
-        self.ai, self.tz, self.f = user["ai"], user["zone"], user["flow"]
+        self.tz, self.f = user["zone"], user["flow"]
+        # Keep schema 001 and existing alarms intact. Never infer zone from host time.
+        self.synced = self.f.pop("_device", False)
+        self.clock_url = clock_url
+        if self.f == {"mode": "zone"}:
+            self.f = {}
+
+    def time_request(self):
+        if not self.clock_url:
+            return msg(
+                "Автоопределение пока недоступно. Укажи часовой пояс устройства текстом, например Europe/Moscow. Отмена — /cancel."
+            )
+        retry = "sync_tag" in self.f
+        tag = secrets.token_hex(8)
+        self.f["sync_tag"] = tag
+        return dict(
+            msg(
+                "Нажми «Использовать время устройства». Я запомню часовой пояс для новых дел. Геолокация не нужна."
+                + (
+                    " Если окно не откроется, напиши пояс текстом, например Europe/Moscow."
+                    if retry
+                    else ""
+                )
+            ),
+            web_app=f"{self.clock_url}?s={tag}",
+        )
+
+    def sync(self, data):
+        if not self.clock_url or self.f.get("mode") != "zone":
+            return msg("Запрос времени уже закрыт. Чтобы обновить его, напиши «Сверить время».")
+        if not isinstance(data, str) or len(data) > 100:
+            return self.time_request()
+        tag, _, name = data.partition(":")
+        if tag != self.f.get("sync_tag"):
+            return msg("Это окно уже устарело. Открой последнюю кнопку синхронизации.")
+        tz = when.device_zone(name)
+        if not tz:
+            return self.time_request()
+        return self.set_zone(tz)
+
+    def set_zone(self, tz):
+        self.tz = tz
+        self.synced = bool(self.clock_url)
+        old, self.f = self.f, {}
+        pending = old.get("pending")
+        note = {**msg(f"Время устройства · {tz}"), "remove_keyboard": True}
+        if not pending:
+            return note
+        # Relative dates and durations refer to the original message, even across midnight.
+        created = datetime.fromisoformat(old["received"]) if old.get("received") else self.now
+        answer = self.new(pending, created)
+        if old.get("sync_tag"):
+            return [note, answer]
+        return answer
 
     def handle(self, text, b, audio):
         if b.startswith("t:"):
             return self.task(b)
         if b.startswith("d:"):
             return self.draft_action(b)
-        if b in ("ai:on", "ai:off"):
-            self.ai = b == "ai:on" and bool(self.api.key)
-            return msg(
-                "ИИ включён. Отправь дело текстом или голосом до 30 секунд."
-                if self.ai
-                else "Режим без ИИ. Задачи принимаю текстом."
-            )
-        if b.startswith("z:"):
-            if self.f.get("mode") != "zone":
-                return msg(STALE)
-            text = b[2:]
+        if b == "tasks":
+            text = "/tasks"
         elif b:
             return msg(STALE)
         if audio is not None:
-            if not self.ai or not self.api.key:
-                return msg("Для голоса включи /ai или напиши задачу текстом.")
+            if not self.api.key:
+                return msg("Сейчас голос недоступен. Напиши дело текстом.")
             heard = self.api.hear(self.u, *audio)
-            if not heard or heard.startswith("/") or not self.tz:
+            if not heard or heard.startswith("/"):
                 return msg(
-                    "Не удалось разобрать голос. Проверь /zone и повтори или напиши текстом. Новых сигналов нет."
+                    "Не удалось разобрать голос. Повтори или напиши текстом. Новых сигналов нет."
                 )
             result = self.handle(heard, "", None)
             return [msg("Распознано · " + heard)] + (
@@ -120,18 +181,22 @@ class Turn:
         if not text or len(text) > 300 or "\x00" in text:
             return msg("Напиши задачу текстом до 300 символов.")
         cmd = text.split()[0].lower()
-        if cmd in ("/start", "/zone"):
-            self.f = {"mode": "zone"}
+        if cmd == "/start":
+            intro = "Напиши или надиктуй дело" if self.api.key else "Напиши дело"
             return msg(
-                ("InvisiNote\n" + HELP + "\n\n" if cmd == "/start" else "") + ZONE_TEXT, ZONES
+                f"{WELCOME}\n\n{intro}, и я предложу первый шаг на пять минут. "
+                "После подтверждения напомню о нём один раз в выбранное время.",
+                TASKS,
             )
-        if cmd == "/ai":
-            if not self.api.key:
-                return msg("Ключ Groq не задан. Доступны текстовый ввод и шаблоны.")
-            return msg(INFO, [[("Включить ИИ", "ai:on"), ("Без ИИ", "ai:off")]])
+        if cmd == "/help":
+            return msg(INFO, TASKS)
         if cmd == "/cancel":
+            remove = bool(self.f.get("sync_tag"))
             self.f = {}
-            return msg("Ввод отменён. Сохранённые задачи без изменений.")
+            answer = msg("Ввод отменён. Сохранённые задачи без изменений.")
+            if remove:
+                answer["remove_keyboard"] = True
+            return answer
         if cmd == "/tasks":
             return [
                 card(t)
@@ -142,30 +207,25 @@ class Turn:
                 )
             ] or msg("Активных задач пока нет.")
         if cmd.startswith("/"):
-            return msg(HELP)
+            return msg("Не знаю такой команды. Напиши или надиктуй дело.", TASKS)
         mode = self.f.get("mode")
-        if mode == "zone":
-            tz = when.zone(text)
-            if not tz:
-                if not self.f.get("pending") and " " in text:
-                    self.f["pending"] = text
-                return msg(ZONE_TEXT, ZONES)
-            self.tz = tz
-            pending = self.f.get("pending")
-            self.f = {}
-            if pending:
-                return self.new(pending)
-            return msg(
-                f"Часовой пояс · {tz}\nОтправь дело. Можно указать «завтра в 18:00» или «через минуту».\n"
-                + (
-                    "ИИ включён."
-                    if self.ai
-                    else "Сейчас используются шаблоны. Для ИИ и голоса — /ai."
+        if text.casefold() == "сверить время":
+            if mode and mode != "zone":
+                return msg(
+                    "Сначала заверши ввод или нажми /cancel. Сохранённые дела останутся в прежнем часовом поясе."
                 )
-            )
-        if not self.tz:
-            self.f = {"mode": "zone", "pending": text}
-            return msg(ZONE_TEXT, ZONES)
+            if not mode:
+                self.f = {"mode": "zone", "refresh": True}
+            return self.time_request()
+        if mode == "zone":
+            if tz := when.zone(text):
+                return self.set_zone(tz)
+            return self.time_request()
+        if not mode and (not self.tz or (self.clock_url and not self.synced)):
+            if not self.clock_url and (tz := when.zone(text)):
+                return self.set_zone(tz)
+            self.f = {"mode": "zone", "pending": text, "received": self.now.isoformat()}
+            return self.time_request()
         if mode == "move":
             extra, _, at = when.parse(text, self.now, self.f["tz"])
             if extra or not at:
@@ -200,9 +260,11 @@ class Turn:
             return msg("Есть черновик. Подтверди его или отмени через /cancel.")
         return self.new(text)
 
-    def new(self, text):
-        title, day, at = when.parse(text, self.now, self.tz)
-        step, source = self.api.suggest(self.u, title, self.ai)
+    def new(self, text, received=None):
+        title, day, at = when.parse(text, received or self.now, self.tz)
+        if at and at <= self.now:
+            at = None
+        step, source = self.api.suggest(self.u, title, bool(self.api.key))
         if not step:
             return msg(source)
         self.f = {
