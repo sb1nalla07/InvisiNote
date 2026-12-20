@@ -61,9 +61,8 @@ def test_restore_in_separate_cluster():
         ]:
             dialog.handle(owner, "/start test", now=START)
             dialog.handle(owner, zone, now=START)
-            draft = dialog.handle(owner, f"Напомни завтра в 18:00 {task}", now=START)[0]
-            button = draft["rows"][0][0][1]
-            dialog.handle(owner, button=button, now=START)
+            result = dialog.handle(owner, f"Напомни завтра в 18:00 {task}", now=START)[0]
+            assert not result["rows"] and "записал" in result["text"]
         expected = snapshot(source)
         assert len(expected) == 2 and expected[0][-1] != expected[1][-1]
         assert all(row.state == "waiting" for row in expected)
@@ -78,3 +77,33 @@ def test_restore_in_separate_cluster():
             assert expected[other - 301].title not in cards[0]["text"]
         # Never launch a polling process or a delivery loop against a restored snapshot.
         assert snapshot(source) == snapshot(target) == expected
+
+
+def test_upgrade_with_existing_reminders():
+    from alembic import command
+    from alembic.config import Config
+
+    with cluster() as (engine, _):
+        cfg = Config("alembic.ini")
+        cfg.attributes["engine"] = engine
+        command.upgrade(cfg, "001")
+        with engine.begin() as c:
+            c.exec_driver_sql("""
+                INSERT INTO chats(owner,zone,flow)
+                VALUES (1,'UTC','{"mode":"draft","title":"Старая задача"}'), (2,'UTC','{}');
+                INSERT INTO tasks(id, owner, title,step,source,wanted,zone)
+                SELECT gen_random_uuid(), owner,'Задача','Открыть файл · 1 мин','шаблон',
+                  '2026-12-21','UTC' FROM chats;
+                INSERT INTO alarms(task,due,state)
+                SELECT id, '2026-12-21T11:00:00Z', CASE owner WHEN 1 THEN 'waiting' ELSE 'sent' END
+                FROM tasks
+            """)
+        before = snapshot(engine)
+        db.prepare(engine, True)
+        db.prepare(engine, False)
+        assert len(before) == 2 and snapshot(engine) == before
+        with engine.connect() as c:
+            assert not c.exec_driver_sql("SELECT count(hard_due) FROM tasks").scalar()
+        assert len(Dialog(engine).handle(1, "/tasks", now=START)) == 1
+        Dialog(engine).handle(1, "через минуту", now=START)
+        assert snapshot(engine) == before

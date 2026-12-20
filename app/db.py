@@ -1,4 +1,5 @@
 import os
+from zoneinfo import ZoneInfo
 
 from alembic import command
 from alembic.config import Config
@@ -59,15 +60,17 @@ def engine_from_env():
 
 
 def prepare(engine, upgrade):
+    head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+    if head == "001":
+        raise SystemExit("Для UX-3 загрузи файл 002.py в migrations/versions и пересобери проект.")
     if upgrade:
         migrate(engine)
-    head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
     with engine.connect() as conn:
         current = MigrationContext.configure(conn).get_current_revision()
         if not current or current != head:
             raise SystemExit(
                 "Схема PostgreSQL не готова. Проверь выбранную базу. "
-                "Для новой базы InvisiNote задай RUN_MIGRATIONS=1."
+                "После проверки резервной копии задай RUN_MIGRATIONS=1 для обновления."
             )
     print(f"PostgreSQL подключена. Схема {head} готова.", flush=True)
 
@@ -92,36 +95,52 @@ def load_task(c, owner, tid):
     ).first()
 
 
-def confirm(c, owner, f):
-    # Draft UUID becomes the permanent idempotency key.
-    args = {
-        "owner": owner,
-        "tid": f["id"],
-        "title": f["title"],
-        "step": f["step"],
-        "source": f["source"],
-        "day": f["day"],
-        "tz": f["tz"],
-        "at": f["at"],
-    }
+def save(c, owner, f):
+    args = {"owner": owner, **f}
     row = query(
         c,
-        """INSERT INTO tasks(id,owner,title,step,source,wanted,zone)
- VALUES(:tid,:owner,:title,:step,:source,:day,:tz)
- ON CONFLICT(id) DO NOTHING RETURNING id""",
+        """INSERT INTO tasks
+    (id,owner,title,step,source,wanted,zone,hard_due,lead_minutes,later_minutes,automatic)
+    VALUES(:id,:owner,:title,:step,:source,:day,:tz,:hard_due,:lead_minutes,:later_minutes,:automatic)
+    ON CONFLICT(id) DO NOTHING RETURNING id""",
         **args,
     ).first()
     if row:
-        query(c, "INSERT INTO alarms(task,due,state) VALUES (:tid,:at,'waiting')", **args)
+        query(c, "INSERT INTO alarms(task,due,state) VALUES (:id,:at,'waiting')", **args)
     return load_task(c, owner, f["id"])
+
+
+def revise(c, t, *, due=None, **changes):
+    """Call only with a locked, version-checked row. Omitted due preserves sent/off state."""
+    values = {**t, **changes}
+    if due:
+        values["wanted"] = due.astimezone(ZoneInfo(t["zone"])).date()
+        query(c, "UPDATE alarms SET due=:due,state='waiting' WHERE task=:id", due=due, id=t["id"])
+    query(
+        c,
+        """UPDATE tasks SET title=:title,step=:step,source=:source,wanted=:wanted,
+        hard_due=:hard_due,lead_minutes=:lead_minutes,later_minutes=:later_minutes,
+        automatic=:automatic,version=version+1,done=:done
+        WHERE id=:id AND owner=:owner AND version=:version""",
+        **values,
+    )
+    return load_task(c, t["owner"], t["id"])
 
 
 def claim(engine, now, allowed=None):
     with engine.begin() as c:
+        # A late restart must not send a prompt after the submission deadline.
+        query(
+            c,
+            """UPDATE alarms a SET state='off' FROM tasks t
+                    WHERE a.task=t.id AND a.state='waiting' AND a.due<=:now
+                    AND t.hard_due<=:now""",
+            now=now,
+        )
         task = query(
             c,
             """SELECT t.*,a.due FROM alarms a JOIN tasks t ON t.id=a.task
-   WHERE a.state='waiting' AND NOT t.done AND a.due<=:now
+   WHERE a.state='waiting' AND NOT t.done AND a.due<=:now AND (t.hard_due IS NULL OR t.hard_due>:now)
    AND (:everyone OR t.owner = ANY(CAST(:owners AS bigint[])))
    ORDER BY a.due LIMIT 1 FOR UPDATE OF t,a SKIP LOCKED""",
             now=now,
@@ -130,7 +149,13 @@ def claim(engine, now, allowed=None):
         ).first()
         if task:
             query(c, "UPDATE alarms SET state='sending' WHERE task=:tid", tid=task["id"])
-        return task
+            version = query(
+                c,
+                "UPDATE tasks SET version=version+1 WHERE id=:tid RETURNING version",
+                tid=task["id"],
+            ).one()["version"]
+            return {**task, "version": version}
+        return None
 
 
 def finish(engine, tid, state):

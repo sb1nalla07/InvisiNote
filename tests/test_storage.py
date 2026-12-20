@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from app.db import claim, confirm, query, recover
+from app.db import claim, query, recover, save
 
 
 def test_conflict(db):
@@ -15,13 +15,17 @@ def test_conflict(db):
         "day": now.date(),
         "tz": "UTC",
         "at": now,
+        "hard_due": None,
+        "lead_minutes": 60,
+        "later_minutes": 30,
+        "automatic": False,
     }
     with db.begin() as c:
         query(c, "INSERT INTO chats(owner) VALUES (10)")
 
     def add(_):
         with db.begin() as c:
-            return confirm(c, 10, f)["id"]
+            return save(c, 10, f)["id"]
 
     with ThreadPoolExecutor(2) as pool:
         assert len(set(pool.map(add, range(2)))) == 1
