@@ -48,7 +48,7 @@ def _workspace():
 
 
 @contextmanager
-def isolated():
+def cluster():
     base = Path(postgresql_binaries.bin()).absolute()
     with _workspace() as work:
         root = Path(work)
@@ -95,9 +95,21 @@ def isolated():
         try:
             engine = make_engine(f"postgresql://localtest:{pwd}@127.0.0.1:{port}/postgres")
             try:
-                migrate(engine)
-                yield engine
+
+                def restart():
+                    engine.dispose()
+                    run("pg_ctl", "-m", "fast", "-w", "stop")
+                    run("pg_ctl", "-l", str(root / "log"), "-w", "start")
+
+                yield engine, restart
             finally:
                 engine.dispose()
         finally:
             run("pg_ctl", "-m", "fast", "-w", "stop")
+
+
+@contextmanager
+def isolated():
+    with cluster() as (engine, _):
+        migrate(engine)
+        yield engine
