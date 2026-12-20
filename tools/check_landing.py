@@ -20,7 +20,7 @@ def main():
         page.on("request", lambda r: issues.append(r.url) if r.url.startswith("http") else None)
         url = "https://t.me/invisinote_bot"
         for w, h in [(1440, 930), (1024, 900), (768, 1000), (390, 844), (320, 680)]:
-            page.set_viewport_size(dict(width=w, height=h))
+            page.set_viewport_size({"width": w, "height": h})
             page.goto(src)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), w
             assert page.locator(".cta").get_attribute("href") == url
