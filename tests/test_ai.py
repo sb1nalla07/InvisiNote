@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from app.ai import BLOCK, MODEL, VOICE, Gateway
+from app.ai import BLOCK, MODEL, UNAVAILABLE, VOICE, Gateway
 from tools.probes import cases
 
 
@@ -30,7 +30,7 @@ def test_schema_and_speech():
                     {
                         "message": {
                             "content": json.dumps(
-                                {"minutes": 3, "action": "Выписать два интереса", "clarify": False}
+                                {"minutes": 3, "action": "Выписать два интереса", "status": "task"}
                             )
                         }
                     }
@@ -53,13 +53,13 @@ def test_schema_and_speech():
         (200, {}),
         (
             200,
-            {"choices": [{"message": {"content": '{"minutes":6,"action":"bad","clarify":false}'}}]},
+            {"choices": [{"message": {"content": '{"minutes":6,"action":"bad","status":"task"}'}}]},
         ),
     ],
 )
 def test_unavailable(code, data):
     api = Gateway("test", httpx.MockTransport(lambda r: httpx.Response(code, json=data)))
-    assert api.suggest(2, "Купить подарок", True)[1] == "шаблон"
+    assert api.suggest(2, "Купить подарок", True) == (None, UNAVAILABLE)
     assert api.hear(2, b"ogg", 2) == ""
 
 
