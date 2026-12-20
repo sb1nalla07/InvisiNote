@@ -85,8 +85,27 @@ WORDS = re.compile(
 
 
 def normalize(text):
+    text = re.sub(r"\b(\d{1,3})\s*мин\b\.?", r"\1 минут", text, flags=re.IGNORECASE)
     text = re.sub(r"\bчерез\s+день\b", "через 1 день", text.strip(" ,.!?"), flags=re.IGNORECASE)
     return WORDS.sub(lambda m: "через " + str(NUMBERS[m[1].lower()]), text)
+
+
+def single_clock(text):
+    """Only keep an unambiguous time when we still need the day."""
+    text = normalize(text)
+    clocks = list(CLOCK.finditer(text))
+    if len(clocks) != 1 or DAY.search(text) or REL.search(text) or uncertain_clock(text):
+        return None
+    h, m = map(int, clocks[0].groups())
+    return f"{h:02}:{m:02}" if h < 24 and m < 60 else None
+
+
+def uncertain_clock(text):
+    return re.search(
+        r"\d{1,2}:\d{2}(?::\d|\s+(?:или|либо)\s+(?:в\s+)?\d)|\b(?:по москве|по мск|мск|utc|gmt)\b",
+        text,
+        re.IGNORECASE,
+    )
 
 
 def parse(text, now, tz, base=None):
@@ -101,7 +120,12 @@ def parse(text, now, tz, base=None):
     for pat in [DAY, CLOCK, REL]:
         title = pat.sub(" ", title)
     title = " ".join(title.split()).strip(" ,.!—-")
-    if len(days) > 1 or len(clocks) > 1 or (rel and (days or clocks or len(rel) > 1)):
+    if (
+        (clocks and uncertain_clock(text))
+        or len(days) > 1
+        or len(clocks) > 1
+        or (rel and (days or clocks or len(rel) > 1))
+    ):
         return title, None, None
     day = base
     try:

@@ -226,36 +226,11 @@ class Turn:
                 return self.set_zone(tz)
             self.f = {"mode": "zone", "pending": text, "received": self.now.isoformat()}
             return self.time_request()
-        if mode == "move":
-            extra, _, at = when.parse(text, self.now, self.f["tz"])
-            if extra or not at:
-                return msg(
-                    "Укажи будущие дату и время, например «завтра в 19:00». Отмена — /cancel."
-                )
-            return self.task(self.f["key"], at)
         if mode == "edit":
             self.f.update(step=text, source="вручную")
             return self.preview()
-        if mode in ("time", "change"):
-            f = self.f
-            text = when.normalize(text)
-            if f.get("clock") and when.DAY.fullmatch(text):
-                text += " " + f["clock"]
-            # The desired start and the day of the reminder can differ.
-            base = f.get("signal_day") or f.get("day")
-            extra, day, at = when.parse(
-                text, self.now, f["tz"], date.fromisoformat(base) if base else None
-            )
-            if extra or not day:
-                return self.ask_time()
-            f["signal_day"] = day.isoformat()
-            if not f.get("day"):
-                f["day"] = day.isoformat()
-            if not at:
-                return self.ask_time()
-            f.pop("clock", None)
-            f["at"] = at.isoformat()
-            return self.preview()
+        if mode in ("time", "change", "move"):
+            return self.time_reply(text)
         if mode == "preview":
             return msg("Есть черновик. Подтверди его или отмени через /cancel.")
         return self.new(text)
@@ -277,12 +252,41 @@ class Turn:
             "at": at.isoformat() if at else None,
             "mode": "time",
         }
-        clocks = list(when.CLOCK.finditer(text))
-        if not day and not when.DAY.search(text) and not when.REL.search(text) and len(clocks) == 1:
-            h, m = map(int, clocks[0].groups())
-            if h < 24 and m < 60:
-                self.f["clock"] = f"{h:02}:{m:02}"
+        if clock := when.single_clock(text):
+            self.f["clock"] = clock
         return self.preview() if at else self.ask_time()
+
+    def time_reply(self, text):
+        f = self.f
+        text = when.normalize(text)
+        if f.get("clock") and when.DAY.fullmatch(text):
+            text += " " + f["clock"]
+        base = f.get("signal_day") or f.get("day")
+        extra, day, at = when.parse(
+            text, self.now, f["tz"], date.fromisoformat(base) if base else None
+        )
+        if extra:
+            if f["mode"] == "move":
+                return msg(
+                    "Укажи будущие дату и время, например «завтра в 19:00». Отмена — /cancel."
+                )
+            return self.ask_time()
+        if when.CLOCK.search(text):
+            f.pop("clock", None)
+        if not day:
+            if clock := when.single_clock(text):
+                f["clock"] = clock
+            return self.ask_time()
+        f["signal_day"] = day.isoformat()
+        f.pop("clock", None)
+        if f["mode"] != "move" and not f.get("day"):
+            f["day"] = day.isoformat()
+        if not at:
+            return self.ask_time()
+        if f["mode"] == "move":
+            return self.task(f["key"], at)
+        f["at"] = at.isoformat()
+        return self.preview()
 
     def ask_time(self):
         f = self.f
@@ -297,7 +301,7 @@ class Turn:
             else "Когда напомнить? Например, завтра в 18:00."
         )
         return msg(
-            f"{f['title']}\n{prompt}\nМожно указать другую будущую дату с временем. Часовой пояс · {f['tz']}. Отмена — /cancel."
+            f"{f.get('title', 'Перенос напоминания')}\n{prompt}\nЧасовой пояс · {f['tz']}. Отмена — /cancel."
         )
 
     def preview(self):
@@ -349,9 +353,9 @@ class Turn:
             return msg("Идёт отправка. Повтори действие через несколько секунд.")
         args = {"u": self.u, "tid": tid}
         if act == "move" and not at:
-            if self.f and self.f.get("mode") != "move":
+            if self.f and self.f.get("key") != b:
                 return msg("Сначала заверши ввод или нажми /cancel.")
-            self.f = {"mode": "move", "key": b, "tz": t["zone"]}
+            self.f = {"mode": "move", "key": b, "tz": t["zone"], "title": t["title"]}
             return msg(
                 f"Когда напомнить о деле «{t['title']}»? Например, завтра в 19:00 ({t['zone']}). Старое время действует до ввода нового. Отмена — /cancel."
             )

@@ -215,3 +215,40 @@ def test_telegram_keyboard_and_web_app_message(db):
             await bot.session.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "replies", [("18:00", "завтра"), ("завтра", "18:00"), ("17:00", "18:00", "завтра")]
+)
+def test_split_time_and_move(db, replies):
+    d = Dialog(db)
+    push(d, "Купить подарок", browser_zone="Europe/Moscow")
+    for part in replies:
+        draft = push(d, part)
+    assert "21.12.2026 в 18:00" in draft["text"]
+    saved = push(d, button=draft["rows"][0][0][1])
+    previous = alarms(db)
+    key = next(value for row in saved["rows"] for label, value in row if label == "Перенести")
+    push(d, button=key)
+    for part in replies[:-1]:
+        push(d, part.replace("18", "19"))
+        assert alarms(db) == previous
+    moved = push(d, replies[-1].replace("18", "19"))
+    assert "Перенесено" in moved["text"] and "21.12.2026 в 19:00" in moved["text"]
+    assert alarms(db)[0].due == datetime(2026, 12, 21, 16, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        "завтра в 18:00 или 19",
+        "завтра в 18:00:30",
+        "завтра в 18:00 по Москве",
+        "через 1 час 15 мин",
+    ],
+)
+def test_ambiguous_time_never_confirmable(db, when):
+    d = Dialog(db)
+    reply = push(d, "Написать отчёт " + when, browser_zone="Europe/Amsterdam")
+    assert not reply["rows"] and "Когда напомнить" in reply["text"]
+    assert not alarms(db)
