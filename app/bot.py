@@ -18,8 +18,9 @@ from aiogram.types import (
 )
 from aiogram.utils.token import TokenValidationError
 from dotenv import load_dotenv
+from sqlalchemy.exc import SQLAlchemyError
 
-from app import db, reminders
+from app import db, reminders, runtime
 from app.ai import Gateway
 from app.dialog import Dialog, msg
 
@@ -79,6 +80,9 @@ def build(dialog, allowed):
         user = message.from_user
         if not user or not private(message, user.id, allowed):
             return
+        if message.text == "/id":
+            await send(bot, user.id, msg(f"Твой Telegram ID — {user.id}"))
+            return
         # Lock before the download so a fast follow-up cannot overtake the voice.
         async with locks[user.id % len(locks)]:
             data = {"msg_id": message.message_id}
@@ -136,10 +140,18 @@ async def main(engine=None):
             raise ValueError
     except ValueError:
         raise SystemExit("ALLOWED_IDS должен содержать числовые ID через запятую.") from None
-    if engine is None:
-        engine = db.engine_from_env()
-        if os.getenv("RUN_MIGRATIONS") == "1":
-            db.migrate(engine)
+    if engine is not None:
+        await serve(engine, token, allowed)
+        return
+    engine = db.engine_from_env()
+    try:
+        async with runtime.production(engine, os.getenv("RUN_MIGRATIONS") == "1") as session:
+            await serve(engine, token, allowed, session)
+    finally:
+        engine.dispose()
+
+
+async def serve(engine, token, allowed, session=None):
     api = Gateway(os.getenv("GROQ_API_KEY", ""))
     dialog = Dialog(engine, api)
     dp = build(dialog, allowed)
@@ -154,6 +166,7 @@ async def main(engine=None):
                     ("ai", "ИИ и голос"),
                     ("zone", "Часовой пояс"),
                     ("cancel", "Отменить ввод"),
+                    ("id", "Мой Telegram ID"),
                 ]
             ]
         )
@@ -165,17 +178,29 @@ async def main(engine=None):
             if api.key
             else "Без Groq доступны текстовые задачи с шаблонами."
         )
-        print("До получения напоминания оставь окно открытым. Остановка Ctrl+C.", flush=True)
-        worker = asyncio.create_task(reminders.run(engine, lambda uid, out: send(bot, uid, out)))
-        try:
-            await dp.start_polling(
+        if session is None:
+            print("До получения напоминания оставь окно открытым. Остановка Ctrl+C.", flush=True)
+        else:
+            print("Постоянное хранение включено. Запускаю опрос Telegram.", flush=True)
+        worker = asyncio.create_task(
+            reminders.run(engine, lambda uid, out: send(bot, uid, out), allowed=allowed)
+        )
+        polling = asyncio.create_task(
+            dp.start_polling(
                 bot, close_bot_session=False, allowed_updates=["message", "callback_query"]
             )
+        )
+        tasks = [worker, polling]
+        if session is not None:
+            tasks.append(asyncio.create_task(runtime.watch(session)))
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
         finally:
-            worker.cancel()
-            with suppress(asyncio.CancelledError):
-                await worker
-            engine.dispose()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def run(engine=None):
@@ -185,6 +210,11 @@ def run(engine=None):
     logging.getLogger("aiogram").setLevel(logging.CRITICAL)
     try:
         asyncio.run(main(engine))
+    except SQLAlchemyError:
+        raise SystemExit(
+            "Ошибка PostgreSQL. Проверь готовность базы, регион, DB_HOST, имя базы, "
+            "пользователя, пароль и права на создание таблиц."
+        ) from None
     except TokenValidationError, TelegramUnauthorizedError:
         raise SystemExit("Проверь BOT_TOKEN. Скопируй токен целиком у @BotFather.") from None
     except TelegramNotFound as error:

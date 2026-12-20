@@ -2,15 +2,19 @@ import os
 
 from alembic import command
 from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import URL, create_engine, text
 
 
 def make_engine(url):
-    url = url.replace("postgres://", "postgresql://", 1).replace(
-        "postgresql://", "postgresql+psycopg://", 1
-    )
-    if not url.startswith("postgresql+psycopg://"):
+    if isinstance(url, str):
+        if url.startswith(("postgres://", "postgresql://")):
+            url = "postgresql+psycopg://" + url.split("://", 1)[1]
+        if not url.startswith("postgresql+psycopg://"):
+            raise ValueError("Нужна PostgreSQL")
+    elif not isinstance(url, URL) or url.drivername != "postgresql+psycopg":
         raise ValueError("Нужна PostgreSQL")
     return create_engine(
         url,
@@ -22,12 +26,50 @@ def make_engine(url):
     )
 
 
+def settings(env):
+    url = env.get("DATABASE_URL", "").strip()
+    host = env.get("DB_HOST", "").strip()
+    if url and host:
+        raise SystemExit("Оставь только один вариант подключения — DATABASE_URL или DB_HOST.")
+    if url:
+        return url
+    if not host or not env.get("DB_PASSWORD"):
+        raise SystemExit("Задай DB_HOST и DB_PASSWORD либо DATABASE_URL.")
+    if any(ch in host for ch in "/:@, ") or any(ch.isspace() for ch in host):
+        raise SystemExit("Укажи в DB_HOST только имя хоста без протокола и порта.")
+    try:
+        port = int(env.get("DB_PORT") or "5432")
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        raise SystemExit("Проверь DB_PORT. Стандартный порт PostgreSQL — 5432.") from None
+    return URL.create(
+        "postgresql+psycopg",
+        username=env.get("DB_USER") or "invisibot",
+        password=env["DB_PASSWORD"],
+        host=host,
+        port=port,
+        database=env.get("DB_NAME") or "invisinote",
+    )
+
+
 def engine_from_env():
     load_dotenv()
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise SystemExit("Задай DATABASE_URL в .env или переменных окружения")
-    return make_engine(url)
+    return make_engine(settings(os.environ))
+
+
+def prepare(engine, upgrade):
+    if upgrade:
+        migrate(engine)
+    head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+    with engine.connect() as conn:
+        current = MigrationContext.configure(conn).get_current_revision()
+        if not current or current != head:
+            raise SystemExit(
+                "Схема PostgreSQL не готова. Проверь выбранную базу. "
+                "Для новой базы InvisiNote задай RUN_MIGRATIONS=1."
+            )
+    print(f"PostgreSQL подключена. Схема {head} готова.", flush=True)
 
 
 def migrate(engine):
@@ -74,14 +116,17 @@ def confirm(c, owner, f):
     return load_task(c, owner, f["id"])
 
 
-def claim(engine, now):
+def claim(engine, now, allowed=None):
     with engine.begin() as c:
         task = query(
             c,
             """SELECT t.*,a.due FROM alarms a JOIN tasks t ON t.id=a.task
    WHERE a.state='waiting' AND NOT t.done AND a.due<=:now
+   AND (:everyone OR t.owner = ANY(CAST(:owners AS bigint[])))
    ORDER BY a.due LIMIT 1 FOR UPDATE OF t,a SKIP LOCKED""",
             now=now,
+            everyone=not allowed,
+            owners=list(allowed or ()),
         ).first()
         if task:
             query(c, "UPDATE alarms SET state='sending' WHERE task=:tid", tid=task["id"])
