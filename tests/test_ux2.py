@@ -14,7 +14,7 @@ from app.reminders import deliver, reminder_text
 
 NOW = datetime(2026, 12, 20, 17, 0, tzinfo=UTC)
 CLOCK = "https://clock.example/clock"
-INVALID = "Не удалось распознать задачу. Попробуйте снова."
+INVALID = "Не удалось распознать задачу. Попробуй ещё раз."
 UNCLEAR = "Что именно вы хотите сделать? Напишите задачу конкретнее."
 
 
@@ -27,11 +27,28 @@ def fake(status, action="", minutes=0, voice=None):
             return httpx.Response(200, json={"text": voice})
         body = json.loads(request.content)
         schema = body["response_format"]["json_schema"]["schema"]
-        assert set(schema["required"]) == {"status", "action", "minutes"}
+        classify = set(schema["required"]) == {"status"}
+        assert classify or set(schema["required"]) == {
+            "status",
+            "action",
+            "minutes",
+            "lead_minutes",
+            "later_minutes",
+        }
         assert set(schema["properties"]["status"]["enum"]) == {"invalid", "unclear", "task"}
         assert not schema["additionalProperties"]
         calls.append(json.loads(body["messages"][1]["content"]))
-        data = json.dumps({"status": status, "action": action, "minutes": minutes})
+        data = json.dumps(
+            {"status": status}
+            if classify
+            else {
+                "status": status,
+                "action": action,
+                "minutes": minutes,
+                "lead_minutes": 180,
+                "later_minutes": 10,
+            }
+        )
         return httpx.Response(200, json={"choices": [{"message": {"content": data}}]})
 
     return Gateway("test", httpx.MockTransport(respond), demo=False), calls
@@ -87,7 +104,7 @@ def test_model_rejection_is_final(db, text, status, expected, voice):
     d = Dialog(db, api, CLOCK)
     result = d.handle(22, audio=(b"ogg", 2), now=NOW) if voice else d.handle(22, text, now=NOW)
     assert result == [{"text": expected, "rows": []}]
-    assert calls == [{"task": text}]
+    assert calls == [{"task": text.removeprefix("хочу ")}]
     clean(db)
 
 
@@ -109,8 +126,7 @@ def test_exact_start_and_clarification(db):
     d = Dialog(db)
     assert d.handle(22, "/start")[0]["text"] == (
         "Привет! Это InvisiNote — бот для мягкого старта задач.\n\n"
-        "Напиши или надиктуй задачу, и я предложу сделать первый шаг на несколько минут. "
-        "После подтверждения напомню о нём один раз в выбранное время."
+        "Напиши или скажи задачу и её дедлайн. Я напомню, когда пора начать, и предложу сделать первый шаг."
     )
     for t in ("сделать это", "напомни завтра в 18:00", "заняться этим"):
         assert d.handle(22, t)[0]["text"] == UNCLEAR
@@ -121,56 +137,32 @@ def test_semantic_and_time_flow(db):
     api, calls = fake("task", "Открыть расписание.", 3)
     d = Dialog(db, api)
     assert d.handle(22, "@@@")[0]["text"] == INVALID
-    draft = d.handle(22, "Купить 2 билета завтра в 18:00", browser_zone="Europe/Moscow", now=NOW)[0]
-    assert draft["text"] == (
-        "Черновик\nЗадача: Купить 2 билета\nЖелаемый старт: 21.12.2026\n"
-        "Напомнить: 21.12.2026 в 18:00 (Europe/Moscow)"
-    )
-    actions = dict(x for row in draft["rows"] for x in row)
-    assert set(actions) == {"Подтвердить", "Заново", "Отменить", "Изменить время"}
-    legacy = actions["Подтвердить"].replace(":yes:", ":step:")
-    assert d.handle(22, button=legacy, now=NOW)[0]["text"] == STALE
-    d.handle(22, button=actions["Изменить время"], now=NOW)
-    draft = d.handle(22, "Послезавтра в 10:30", now=NOW)[0]
-    assert (
-        "Желаемый старт: 21.12.2026\nНапомнить: 22.12.2026 в 10:30 (Europe/Moscow)" in draft["text"]
-    )
-    saved = d.handle(22, button=draft["rows"][0][0][1], now=NOW)[0]
-    assert "Открыть расписание · 3 мин" in saved["text"]
+    saved = d.handle(22, "Купить 2 билета завтра в 18:00", browser_zone="Europe/Moscow", now=NOW)[0]
+    assert not saved["rows"] and "записал" in saved["text"]
+    card = d.handle(22, "/tasks", now=NOW)[0]
+    assert "18:00 21.12.2026" in card["text"]
+    assert d.handle(22, button="d:yes:123", now=NOW)[0]["text"] == STALE
+    d.handle(22, button=card["rows"][0][0][1], now=NOW)
+    assert "обновил" in d.handle(22, "Послезавтра в 10:30", now=NOW)[0]["text"]
     sender = AsyncMock()
     due = datetime(2026, 12, 22, 7, 30, tzinfo=UTC)
     for t, ok in [(due - timedelta(seconds=1), False), (due, True), (due, False)]:
         assert asyncio.run(deliver(db, sender, t)) is ok
     sender.assert_awaited_once()
     assert sender.await_args.args[1]["text"] == (
-        "Купить 2 билета\nПредлагаю сделать первый шаг: Открыть расписание. Займёт у вас около 3 минут."
+        "Привет! Напоминаю про твою задачу - Купить 2 билета.\n\n"
+        "Давай сделаем первый шаг - открыть расписание. Это займёт у тебя около 3 минут. Удачи!"
     )
     assert calls == [{"task": "Купить 2 билета"}]
-
-
-def test_legacy_edit_cannot_replace_generated_step(db):
-    d = Dialog(db)
-    d.handle(22, "Купить подарок через минуту", now=NOW, browser_zone="UTC")
-    with db.begin() as c:
-        c.exec_driver_sql(
-            """UPDATE chats SET flow = flow || '{"mode":"edit"}'::jsonb WHERE owner=22"""
-        )
-    preview = d.handle(22, "новый текст", now=NOW)[-1]
-    assert "Изменить шаг" not in str(preview)
-    saved = d.handle(22, button=preview["rows"][0][0][1], now=NOW)[0]
-    assert "новый текст" not in saved["text"] and "идеи подарков" in saved["text"]
 
 
 @pytest.mark.parametrize("n", range(1, 6))
 def test_time_estimate(n):
     label = "1 минуты" if n == 1 else f"{n} минут"
-    assert reminder_text("Доклад", f"Открыть файл. · {n} мин") == (
-        f"Доклад\nПредлагаю сделать первый шаг: Открыть файл. Займёт у вас около {label}."
+    assert f"открыть файл. Это займёт у тебя около {label}. Удачи!" in reminder_text(
+        "Доклад", f"Открыть файл. · {n} мин"
     )
-    assert (
-        reminder_text("Доклад", "Открыть файл")
-        == "Доклад\nПредлагаю сделать первый шаг: Открыть файл."
-    )
+    assert "около" not in reminder_text("Доклад", "Открыть файл")
 
 
 @pytest.mark.parametrize(
@@ -195,4 +187,5 @@ def test_seconds_for_precise_relative_alarm(db):
     draft = d.handle(
         22, "Позвонить маме через 2 минуты", now=NOW.replace(second=43), browser_zone="Asia/Tokyo"
     )[0]
-    assert "Напомнить: 21.12.2026 в 02:02:43 (Asia/Tokyo)" in draft["text"]
+    assert "2 минуты" in draft["text"]
+    assert "02:02:43 21.12.2026 (Asia/Tokyo)" in d.handle(22, "/tasks", now=NOW)[0]["text"]

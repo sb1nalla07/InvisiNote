@@ -94,9 +94,6 @@ def build(dialog, allowed):
         user = message.from_user
         if not user or not private(message, user.id, allowed):
             return
-        if message.text == "/id":
-            await send(bot, user.id, msg(f"Твой Telegram ID — {user.id}"))
-            return
         # Lock before the download so a fast follow-up cannot overtake the voice.
         async with locks[user.id % len(locks)]:
             data = {"msg_id": message.message_id}
@@ -220,10 +217,8 @@ async def serve(engine, token, allowed, session=None):
                 BotCommand(command=c, description=t)
                 for c, t in [
                     ("start", "Начать"),
-                    ("tasks", "Мои дела"),
-                    ("help", "О данных и времени"),
+                    ("tasks", "Мои задачи"),
                     ("cancel", "Отменить ввод"),
-                    ("id", "Мой Telegram ID"),
                 ]
             ]
         )
@@ -231,7 +226,7 @@ async def serve(engine, token, allowed, session=None):
         print(f"Telegram подключён. Открой https://t.me/{username} и отправь /start.", flush=True)
         print("Доступ по списку ALLOWED_IDS." if allowed else "Доступ открыт в личных чатах.")
         print(
-            "ИИ и голос подключены автоматически. Проверь источник шага в сохранённой карточке."
+            "ИИ и голос подключены автоматически. Шаг появится в напоминании."
             if api.key
             else "Без Groq доступны только демонстрационные примеры."
             if api.demo
@@ -318,7 +313,7 @@ def pg_problem(error):
 
 
 def run(engine=None):
-    print("InvisiNote | UX-2 | PG-DIAG-3", flush=True)
+    print("InvisiNote | UX-3 | PG-DIAG-3", flush=True)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logging.getLogger("app.ai").setLevel(logging.INFO)
     logging.getLogger("aiogram").disabled = True

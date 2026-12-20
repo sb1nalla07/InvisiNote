@@ -46,7 +46,7 @@ function bubble(m,mine=false){
  const wrap=el('div','','bubble'+(mine?' mine':''));
  const [first,...rest]=m.text.split('\n');
  if(!mine&&rest.length){wrap.append(el('strong',first),document.createTextNode(rest.join('\n')))}else wrap.textContent=m.text;
- for(let row of m.rows||[]){const r=el('div','','row');for(let [s,b] of row){let btn=el('button',s,s==='Подтвердить'?'primary':'');btn.onclick=()=>turn({button:b},s);r.append(btn)}wrap.append(r)}
+ for(let row of m.rows||[]){const r=el('div','','row');for(let [s,b] of row){let btn=el('button',s,s==='Сделал'?'primary':'');btn.onclick=()=>turn({button:b},s);r.append(btn)}wrap.append(r)}
  chat.append(wrap);chat.scrollTop=chat.scrollHeight;
 }
 async function turn(body,label){
@@ -62,7 +62,7 @@ async function turn(body,label){
  $('#items').replaceChildren();if(!data.tasks.length)$('#items').append(el('p','Пока нет сохранённых задач.','empty'));
  for(const task of data.tasks){
  const row=el('div','','item');row.append(el('b',task.title));
- row.append(el('span',({waiting:'Ожидает отправки',sent:'Напоминание отправлено',off:'Сигнал отключён',unknown:'Доставка не подтверждена'})[task.state]+(task.started?' · Старт отмечен':''),'state'),el('small',task.time));$('#items').append(row)}
+ row.append(el('span',({waiting:'Ожидает отправки',sent:'Напоминание отправлено',off:'Сигнал отключён',unknown:'Доставка не подтверждена'})[task.state],'state'),el('small','Напомнить · '+task.time));if(task.hard)row.append(el('small','Сдать · '+task.hard));$('#items').append(row)}
  $('#due').disabled=!data.tasks.some(t=>t.state==='waiting');
  }catch{bubble({text:'Проверь запуск локального сервера и обнови страницу.'})}
  finally{busy=false;input.focus()}

@@ -1,62 +1,91 @@
-"""One private conversation per Telegram identity. I/O adapters pass trusted owner separately."""
+"""Private, serialized conversation. The sender ID is supplied by the adapter."""
 
 import json
 import re
 import secrets
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from app import db, when
-from app.ai import INVALID, UNAVAILABLE, UNCLEAR, Gateway
+from app import db, deadlines, when
+from app.ai import INVALID, UNCLEAR, Gateway, obvious_noise
 
 STALE = "Кнопка устарела или задача недоступна. Открой /tasks."
 WELCOME = (
     "Привет! Это InvisiNote — бот для мягкого старта задач.\n\n"
-    "Напиши или надиктуй задачу, и я предложу сделать первый шаг на несколько минут. "
-    "После подтверждения напомню о нём один раз в выбранное время."
+    "Напиши или скажи задачу и её дедлайн. Я напомню, когда пора начать, и предложу сделать первый шаг."
 )
-TASKS = [[("Мои дела", "tasks")]]
-INFO = (
-    "Текст задачи и голос обрабатывает ИИ Groq. Не отправляй личные данные. "
-    "Бот не хранит аудио. Для обновления времени напиши «Сверить время»."
-)
-ACTIONS = [
-    ("Начал(а)", "begin"),
-    ("Выполнена", "done"),
-    ("Перенести", "move"),
-    ("Не напоминать", "off"),
-    ("Удалить", "delete"),
-]
+ASK = "Задачу принял. Когда ты хочешь, чтобы я напомнил тебе?"
+LATER = "Когда тебе напомнить в следующий раз?"
+EDIT = "Напиши или скажи новое название задачи или дедлайн"
+UPDATED = "Хорошо, информацию о задаче обновил"
+DONE = "Поздравляю! Надеюсь, мой микро-шаг тебе помог. Жду следующих задач."
+DELETED = "Задача удалена."
+REFUSE = {
+    "нет",
+    "не надо",
+    "не нужно",
+    "не хочу",
+    "нет спасибо",
+    "нет, спасибо",
+    "оставь",
+    "оставь как есть",
+    "отмена",
+    "не меняй",
+    "всё хорошо",
+    "ок",
+    "окей",
+    "спасибо",
+}
+LIST = [("Изменить", "edit"), ("Удалить", "delete")]
+ACTIONS = [("Сделал", "done"), ("Позже", "later"), ("Разбей ещё", "split"), ("Удалить", "delete")]
 
 
 def msg(text, rows=None):
     return {"text": text, "rows": rows or []}
 
 
-def task_buttons(t):
-    options = [
-        (s, f"t:{k}:{t['id'].hex}:{t['version']}")
-        for s, k in ACTIONS
-        if not (k == "begin" and t["started"]) and not (k == "off" and t["state"] == "off")
-    ]
-    return [options[i : i + 2] for i in range(0, len(options), 2)]
+def buttons(t, items):
+    opts = [(label, f"u:{key}:{t['id'].hex}:{t['version']}") for label, key in items]
+    return [opts[i : i + 2] for i in range(0, len(opts), 2)]
 
 
-def card(t, prefix=""):
-    tz = t["zone"]
+def card(t):
+    loc = t["due"].astimezone(ZoneInfo(t["zone"]))
+    stamp = loc.strftime("%H:%M:%S %d.%m.%Y" if loc.second else "%H:%M %d.%m.%Y")
     state = {
-        "waiting": when.show(t["due"], tz) + " · " + tz,
-        "off": "выключено",
-        "unknown": "доставка не подтверждена",
-        "sending": "отправляется",
-        "sent": "уже отправлено",
+        "waiting": f"Напоминание в {stamp} ({t['zone']}).",
+        "sent": f"Напоминание отправлено {stamp} ({t['zone']}).",
+        "sending": "Напоминание отправляется.",
+        "unknown": "Доставка напоминания не подтверждена.",
+        "off": "Напоминание отключено.",
     }[t["state"]]
-    started = " · уже начал(а)" if t["started"] else ""
-    return msg(
-        f"{prefix}{t['title']}{started}\nЖелаемый старт · {when.daystr(t['wanted'])}\nНапоминание · {state}\nПервый шаг · {t['step']}\nИсточник · {t['source']}",
-        task_buttons(t),
-    )
+    return msg(f"{t['title'].rstrip('.')}.\n\n{state}", buttons(t, LIST))
+
+
+def describe(step, split=False):
+    action = step.strip()
+    duration = ""
+    if m := re.search(r"\s*·\s*([1-5])\s*мин\.?$", action, re.IGNORECASE):
+        action = action[: m.start()].rstrip()
+        n = m[1]
+        duration = (
+            (" Займёт около " if split else " Это займёт у тебя около ")
+            + ("1 минуты" if n == "1" else n + " минут")
+            + "."
+        )
+    if not action.endswith((".", "?", "!", "…")):
+        action += "."
+    if action[:1].isupper() and action[1:2].islower():
+        action = action[:1].lower() + action[1:]
+    return action + duration
+
+
+def recorded(due, now, automatic=False):
+    text = f"Хорошо, записал. Напомню через {deadlines.interval(due - now)}."
+    if automatic:
+        text += " Хочешь, я поставлю другое время напоминания?"
+    return msg(text)
 
 
 class Dialog:
@@ -83,7 +112,9 @@ class Dialog:
             user = dict(db.query(c, "SELECT * FROM chats WHERE owner=:u FOR UPDATE", u=owner).one())
             if msg_id and msg_id <= user["last_msg"]:
                 return []
-            r = Turn(c, user, now or datetime.now(UTC), self.api, self.clock_url)
+            r = Turn(
+                c, user, (now or datetime.now(UTC)).replace(microsecond=0), self.api, self.clock_url
+            )
             if device_data is not None:
                 result = r.sync(device_data)
             else:
@@ -91,8 +122,6 @@ class Dialog:
                 if browser_zone and (local := when.device_zone(browser_zone)):
                     r.tz = local
                 result = r.handle(text.strip(), button, audio)
-            if r.synced:
-                r.f["_device"] = True
             db.query(
                 c,
                 """UPDATE chats SET flow=cast(:f as jsonb), zone=:z,last_msg=:mid WHERE owner=:u""",
@@ -108,16 +137,19 @@ class Turn:
     def __init__(self, c, user, now, api, clock_url):
         self.c, self.u, self.now, self.api = c, user["owner"], now, api
         self.tz, self.f = user["zone"], user["flow"]
-        # Keep schema 001 and existing alarms intact. Never infer zone from host time.
-        self.synced = self.f.pop("_device", False)
         self.clock_url = clock_url
-        # A legacy edit prompt must never turn a new message into a manual step.
-        if self.f.get("mode") == "edit":
-            self.f["mode"] = "preview"
-        # Old onboarding prompts have no timestamp or device tag. They cannot
-        # safely interpret "in an hour" after a deploy.
-        if self.f.get("mode") == "zone" and not (self.f.get("received") or self.f.get("refresh")):
+
+        # Ignore pre-UX3 draft and edit state, never auto-save it after upgrade.
+        if self.f.get("ux") != 3 or self.f.get("until", "") < self.now.isoformat():
             self.f = {}
+
+    def wait(self, mode, **fields):
+        self.f = {
+            "ux": 3,
+            "mode": mode,
+            "until": (self.now + timedelta(hours=24)).isoformat(),
+            **fields,
+        }
 
     def time_request(self):
         if not self.clock_url:
@@ -154,271 +186,254 @@ class Turn:
 
     def set_zone(self, tz):
         self.tz = tz
-        self.synced = bool(self.clock_url)
         old, self.f = self.f, {}
-        pending = old.get("pending")
-        note = {**msg(f"Время устройства · {tz}"), "remove_keyboard": True}
-        if not pending:
-            return note
-        # Relative dates and durations refer to the original message, even across midnight.
-        created = datetime.fromisoformat(old["received"]) if old.get("received") else self.now
-        answer = self.new(pending, created, old.get("suggestion"))
+        if "pending" in old:
+            created = datetime.fromisoformat(old["received"])
+            req = deadlines.parse(old["pending"], created, tz)
+            req.title = old["title"]
+            answer = self.create(req, old["plan"])
+        else:
+            answer = msg(f"Время устройства · {tz}")
         if old.get("sync_tag"):
-            return [note, answer]
+            answer["remove_keyboard"] = True
         return answer
 
     def handle(self, text, b, audio):
-        if b.startswith("t:"):
-            return self.task(b)
-        if b.startswith("d:"):
-            return self.draft_action(b)
-        if b == "tasks":
-            text = "/tasks"
-        elif b:
-            return msg(STALE)
+        if b:
+            return self.action(b)
         if audio is not None:
             if not self.api.key:
                 return msg("Сейчас голос недоступен. Напиши дело текстом.")
-            heard = self.api.hear(self.u, *audio)
-            if not heard or heard.startswith("/") or "\x00" in heard:
+            text = self.api.hear(self.u, *audio).strip()
+            if text.startswith("/"):
                 return msg(INVALID)
-            result = self.handle(heard, "", None)
-            if isinstance(result, dict) and result["text"] in (INVALID, UNCLEAR, UNAVAILABLE):
-                return result
-            return [msg("Распознано · " + heard)] + (
-                result if isinstance(result, list) else [result]
-            )
         if not text or "\x00" in text:
             return msg(INVALID)
         if len(text) > 300:
             return msg("Напиши задачу текстом до 300 символов.")
-        cmd = text.split()[0].lower()
-        if cmd == "/start":
-            if self.f.get("mode") == "change":
-                # Returning from an unfinished edit restores the last preview.
-                self.f["mode"] = "preview"
-                self.f["signal_day"] = (
-                    datetime.fromisoformat(self.f["at"])
-                    .astimezone(ZoneInfo(self.f["tz"]))
-                    .date()
-                    .isoformat()
-                )
-            return msg(WELCOME, TASKS)
-        if cmd == "/help":
-            return msg(INFO, TASKS)
-        if cmd == "/cancel":
+        cmd = text.split()[0].lower().split("@")[0]
+        if cmd in ("/start", "/cancel", "/tasks"):
             remove = bool(self.f.get("sync_tag"))
+            if cmd == "/tasks":
+                tasks = db.query(
+                    self.c,
+                    """SELECT t.*,a.state,a.due FROM tasks t JOIN alarms a ON t.id=a.task
+                  WHERE t.owner=:u AND NOT t.done ORDER BY a.due,t.created""",
+                    u=self.u,
+                )
+                return [card(t) for t in tasks] or msg("Активных задач пока нет.")
             self.f = {}
-            answer = msg("Ввод отменён. Сохранённые задачи без изменений.")
+            answer = msg(
+                WELCOME if cmd == "/start" else "Ввод отменён. Сохранённые задачи без изменений."
+            )
             if remove:
                 answer["remove_keyboard"] = True
             return answer
-        if cmd == "/tasks":
-            return [
-                card(t)
-                for t in db.query(
-                    self.c,
-                    """SELECT t.*,a.state,a.due FROM tasks t JOIN alarms a ON t.id=a.task WHERE t.owner=:u AND NOT t.done ORDER BY t.created""",
-                    u=self.u,
-                )
-            ] or msg("Активных задач пока нет.")
         if cmd.startswith("/"):
-            if not re.fullmatch(r"/[a-z][a-z0-9_]*(?:@\w+)?", cmd):
-                return msg(INVALID)
-            return msg("Не знаю такой команды. Напиши или надиктуй дело.", TASKS)
+            return msg("Не знаю такой команды." if re.fullmatch(r"/[a-z]\w*", cmd) else INVALID)
+        low = text.casefold().strip(" .!?")
         mode = self.f.get("mode")
-        if text.casefold() == "сверить время":
-            if mode and mode != "zone":
-                return msg(
-                    "Сначала заверши ввод или нажми /cancel. Сохранённые дела останутся в прежнем часовом поясе."
-                )
-            if not mode:
-                self.f = {"mode": "zone", "refresh": True}
+        if low == "сверить время":
+            self.wait("zone")
             return self.time_request()
         if mode == "zone":
             if tz := when.zone(text):
                 return self.set_zone(tz)
-            request = self.time_request()
-            if self.f.get("pending"):
-                request["text"] = (
-                    "Первое дело ждёт синхронизации. Для замены нажми /cancel.\n" + request["text"]
-                )
-            return request
-        if not mode and not self.tz and not self.clock_url and (tz := when.zone(text)):
-            return self.set_zone(tz)
-        if mode in ("time", "change", "move"):
-            return self.time_reply(text)
-        if mode == "preview":
-            return [
-                msg("У тебя уже есть черновик. Чтобы заменить его, нажми «Заново»."),
-                self.preview(),
-            ]
-        return self.new(text)
-
-    def new(self, text, received=None, suggestion=None):
-        title = when.task_title(text)
-        if not title and not any(c.isalpha() for c in text):
-            return msg(INVALID)
-        # Decide before asking for the device zone. A sync retry must not spend
-        # another model request or change the relative time of the original task.
-        if suggestion is None:
-            suggestion = self.api.suggest(self.u, title, bool(self.api.key))
-        step, source = suggestion
-        if not step:
-            return msg(source)
-        created = received or self.now
-        if not self.tz or (self.clock_url and not self.synced):
-            self.f = {
-                "mode": "zone",
-                "pending": text,
-                "received": created.isoformat(),
-                "suggestion": suggestion,
-            }
             return self.time_request()
-        _, day, at = when.parse(text, created, self.tz)
-        if at and at <= self.now:
-            at = None
-        self.f = {
-            "id": uuid4().hex,
-            "title": title,
-            "step": step,
-            "source": source,
-            "tz": self.tz,
-            "day": day.isoformat() if day else None,
-            "at": at.isoformat() if at else None,
-            "mode": "time",
-        }
-        if clock := when.single_clock(text):
-            self.f["clock"] = clock
-        return self.preview() if at else self.ask_time()
-
-    def time_reply(self, text):
-        f = self.f
-        text = when.normalize(text)
-        if f.get("clock") and when.DAY.fullmatch(text):
-            text += " " + f["clock"]
-        base = f.get("signal_day") or f.get("day")
-        extra, day, at = when.parse(
-            text, self.now, f["tz"], date.fromisoformat(base) if base else None
-        )
-        if extra:
-            if f["mode"] == "move":
-                return msg(
-                    "Укажи будущие дату и время, например «завтра в 19:00». Отмена — /cancel."
-                )
-            return self.ask_time()
-        if when.CLOCK.search(text):
-            f.pop("clock", None)
-        if not day:
-            if clock := when.single_clock(text):
-                f["clock"] = clock
-            return self.ask_time()
-        f["signal_day"] = day.isoformat()
-        f.pop("clock", None)
-        if f["mode"] != "move" and not f.get("day"):
-            f["day"] = day.isoformat()
-        if not at:
-            return self.ask_time()
-        if f["mode"] == "move":
-            return self.task(f["key"], at)
-        f["at"] = at.isoformat()
-        return self.preview()
-
-    def ask_time(self):
-        f = self.f
-        if f.get("clock") and not f.get("day"):
-            return msg(
-                f"На какой день поставить {f['clock']}? Например, завтра. Часовой пояс · {f['tz']}. Отмена — /cancel."
-            )
-        signal_day = f.get("signal_day") or f.get("day")
-        prompt = (
-            f"На {when.daystr(signal_day)} во сколько напомнить? Например, 18:00."
-            if signal_day
-            else "Когда напомнить? Например, завтра в 18:00."
-        )
-        return msg(
-            f"{f.get('title', 'Перенос напоминания')}\n{prompt}\nЧасовой пояс · {f['tz']}. Отмена — /cancel."
-        )
-
-    def preview(self):
-        f = self.f
-        tag = secrets.token_hex(6)
-        f.update(mode="preview", tag=tag)
-        local = datetime.fromisoformat(f["at"]).astimezone(ZoneInfo(f["tz"]))
-        at = local.strftime("%d.%m.%Y в %H:%M:%S" if local.second else "%d.%m.%Y в %H:%M")
-        return msg(
-            f"Черновик\nЗадача: {f['title']}\n"
-            f"Желаемый старт: {when.daystr(f['day'])}\n"
-            f"Напомнить: {at} ({f['tz']})",
-            [
-                [("Подтвердить", "d:yes:" + tag)],
-                [("Изменить время", "d:time:" + tag)],
-                [("Заново", "d:new:" + tag), ("Отменить", "d:no:" + tag)],
-            ],
-        )
-
-    def draft_action(self, b):
-        f = self.f
-        parts = b.split(":")
-        if len(parts) != 3 or f.get("mode") != "preview" or parts[2] != f.get("tag"):
-            return msg(STALE)
-        act = parts[1]
-        if act in ("no", "new"):
+        if not self.tz and not self.clock_url and (tz := when.zone(text)):
+            return self.set_zone(tz)
+        if mode and (
+            low in REFUSE or re.fullmatch(r"нет[, ]+(?:всё|все) (?:нормально|хорошо|ок)", low)
+        ):
             self.f = {}
             return msg(
-                "Черновик отменён." if act == "no" else "Отправь исправленную задачу целиком."
+                "Хорошо, оставляю как есть."
+                if mode != "missing"
+                else "Хорошо, напоминание не ставлю."
             )
-        if act not in ("yes", "time"):
-            return msg(STALE)
-        if act == "time" or datetime.fromisoformat(f["at"]) <= self.now:
-            f["mode"] = "change"
-            return self.ask_time()
-        t = db.confirm(self.c, self.u, f)
-        self.f = {}
-        return card(t, "Сохранено · ")
+        if mode in ("offer", "later") and low in ("да", "давай", "хочу", "да, давай"):
+            return msg(LATER)
+        if mode == "edit":
+            return self.edit(text)
+        req = deadlines.parse(text, self.now, self.tz or "UTC")
+        if mode in ("offer", "later") and (
+            (not req.title and (req.hard or req.soft or req.error))
+            or re.match(r"^(?:напомни )?за (?:\d+|\w+) (?:дн|ден|час|минут)", low)
+        ):
+            return self.override(text)
+        if not req.title:
+            if req.error:
+                return msg(req.error)
+            if mode == "missing":
+                if not req.error and not (req.hard or req.soft):
+                    return msg(INVALID)
+                req.title = self.f["title"]
+                if self.f.get("hard_due") and not req.hard:
+                    req.hard = datetime.fromisoformat(self.f["hard_due"])
+                    if req.soft and req.soft >= req.hard:
+                        return msg(deadlines.CONFLICT)
+            elif not any(c.isalpha() for c in text):
+                return msg(INVALID)
+            else:
+                return msg(UNCLEAR)
+        return self.accept(req, text)
 
-    def task(self, b, at=None):
-        m = re.fullmatch(r"t:(begin|done|move|off|delete):([0-9a-f]{32}):([0-9]{1,9})", b)
-        if not m:
-            return msg(STALE)
-        act, tid, v = m.groups()
-        t = db.load_task(self.c, self.u, tid)
-        if not t or t["version"] != int(v):
-            return msg(STALE)
-        if t["state"] == "sending":
-            return msg("Идёт отправка. Повтори действие через несколько секунд.")
-        args = {"u": self.u, "tid": tid}
-        if act == "move" and not at:
-            if self.f and self.f.get("key") != b:
-                return msg("Сначала заверши ввод или нажми /cancel.")
-            self.f = {"mode": "move", "key": b, "tz": t["zone"], "title": t["title"]}
-            return msg(
-                f"Когда напомнить о деле «{t['title']}»? Например, завтра в 19:00 ({t['zone']}). Старое время действует до ввода нового. Отмена — /cancel."
+    def accept(self, req, text):
+        if obvious_noise(req.title):
+            return msg(INVALID)
+        needs_zone = not self.tz
+        timed = bool(req.hard or req.soft or req.error)
+        plan, label = self.api.plan(self.u, req.title, classify=not timed)
+        if plan is None:
+            return msg(label)
+        if not timed:
+            self.wait("missing", title=req.title)
+            return msg(ASK)
+        if needs_zone:
+            self.wait(
+                "zone", pending=text, received=self.now.isoformat(), title=req.title, plan=plan
             )
-        if self.f.get("key", "").startswith(f"t:move:{tid}:"):
-            self.f = {}
-        if act == "delete":
-            db.query(self.c, "DELETE FROM tasks WHERE id=:tid AND owner=:u", **args)
-            return msg("Задача удалена. Напоминание отменено.")
-        db.query(
+            return self.time_request()
+        return self.create(req, plan)
+
+    def create(self, req, plan):
+        if req.error or not (req.hard or req.soft) or (req.soft or req.hard) <= self.now:
+            self.wait(
+                "missing",
+                title=req.title,
+                hard_due=req.hard.isoformat() if req.hard and req.hard > self.now else None,
+            )
+            return msg(req.error or deadlines.PAST)
+        auto = req.soft is None
+        try:
+            due = req.soft or deadlines.automatic(self.now, req.hard, plan["lead_minutes"], self.tz)
+        except ValueError:
+            self.wait("missing", title=req.title)
+            return msg(deadlines.PAST)
+        t = db.save(
             self.c,
-            """UPDATE tasks SET version=version+1,done=:done,started=started OR :started
-      WHERE owner=:u AND id=:tid""",
-            **args,
-            done=act == "done",
-            started=act == "begin",
+            self.u,
+            dict(
+                plan,
+                id=uuid4().hex,
+                title=req.title,
+                tz=self.tz,
+                at=due,
+                hard_due=req.hard,
+                automatic=auto,
+                day=due.astimezone(ZoneInfo(self.tz)).date(),
+            ),
         )
-        if act in ("done", "off"):
-            db.query(self.c, "UPDATE alarms SET state='off' WHERE task=:tid", tid=tid)
-            if act == "done":
-                return msg("Задача выполнена · " + t["title"])
-        if act == "move":
-            db.query(
-                self.c, "UPDATE alarms SET state='waiting',due=:at WHERE task=:tid", tid=tid, at=at
-            )
-        return card(
-            db.load_task(self.c, self.u, tid),
-            {"begin": "Старт отмечен · ", "off": "Сигнал отключён · ", "move": "Перенесено · "}[
-                act
-            ],
+        self.f = {}
+        if auto:
+            self.follow("offer", t)
+        return recorded(due, self.now, auto)
+
+    def follow(self, mode, t):
+        self.wait(mode, tid=t["id"].hex, v=t["version"])
+
+    def current(self):
+        t = db.load_task(self.c, self.u, self.f["tid"])
+        if not t or t["version"] != self.f["v"] or t["state"] == "sending":
+            self.f = {}
+            return None
+        return t
+
+    def override(self, text):
+        t = self.current()
+        if not t:
+            return msg(STALE)
+        req = deadlines.parse(text, self.now, t["zone"], known_hard=t["hard_due"])
+        due = req.soft or req.hard
+        if req.error or not due or req.title or (req.soft and req.hard):
+            return msg(req.error or deadlines.BAD_TIME)
+        if t["hard_due"] and due >= t["hard_due"]:
+            return msg(deadlines.CONFLICT)
+        db.revise(self.c, t, due=due, automatic=False)
+        self.f = {}
+        return recorded(due, self.now)
+
+    def edit(self, text):
+        t = self.current()
+        if not t:
+            return msg(STALE)
+        req = deadlines.parse(
+            text, self.now, t["zone"], default_hard=bool(t["hard_due"]), known_hard=t["hard_due"]
+        )
+        if req.error:
+            return msg(req.error)
+        if not req.title and not (req.hard or req.soft):
+            return msg(INVALID)
+        changes = {}
+        if req.title and req.title != t["title"]:
+            plan, label = self.api.plan(self.u, req.title)
+            if plan is None:
+                return msg(label)
+            changes.update(plan, title=req.title)
+        hard = req.hard or t["hard_due"]
+        due = req.soft
+        if req.hard:
+            changes["hard_due"] = hard
+            # A user-set alarm is independent of the submission date.
+            if (
+                not due
+                and t["state"] == "waiting"
+                and not t["automatic"]
+                and self.now < t["due"] < hard
+            ):
+                due = t["due"]
+        if due:
+            if hard and due >= hard:
+                return msg(deadlines.CONFLICT)
+            changes["automatic"] = False
+        elif req.hard or (changes and t["automatic"] and t["state"] == "waiting"):
+            try:
+                due = deadlines.automatic(
+                    self.now, hard, changes.get("lead_minutes", t["lead_minutes"]), t["zone"]
+                )
+            except ValueError:
+                return msg(deadlines.PAST)
+            changes["automatic"] = True
+        db.revise(self.c, t, due=due, **changes)
+        self.f = {}
+        return msg(UPDATED)
+
+    def action(self, b):
+        match = re.fullmatch(r"u:(done|later|split|delete|edit):([0-9a-f]{32}):([0-9]{1,9})", b)
+        if not match:
+            return msg(STALE)
+        act, tid, v = match.groups()
+        t = db.load_task(self.c, self.u, tid)
+        if not t or t["version"] != int(v) or t["state"] == "sending":
+            return msg(STALE)
+        if act == "edit":
+            self.follow("edit", t)
+            return msg(EDIT)
+        if act == "delete":
+            db.query(self.c, "DELETE FROM tasks WHERE id=:tid AND owner=:u", tid=tid, u=self.u)
+            if self.f.get("tid") == tid:
+                self.f = {}
+            return msg(DELETED)
+        if t["state"] not in ("sent", "unknown"):
+            return msg(STALE)
+        if act == "done":
+            db.revise(self.c, t, done=True)
+            if self.f.get("tid") == tid:
+                self.f = {}
+            return msg(DONE)
+        if act == "later":
+            try:
+                due = deadlines.postpone(self.now, t["hard_due"], t["later_minutes"])
+            except ValueError:
+                return msg("Срок сдачи уже наступил. Измени его в /tasks.")
+            t = db.revise(self.c, t, due=due, automatic=False)
+            self.follow("later", t)
+            return msg(LATER)
+        plan, label = self.api.plan(self.u, t["title"], previous=t["step"])
+        if plan is None:
+            return msg(label)
+        t = db.revise(self.c, t, **plan)
+        return msg(
+            "Хорошо, тогда давай поступим по-другому. Предлагаю " + describe(t["step"], True),
+            buttons(t, ACTIONS),
         )

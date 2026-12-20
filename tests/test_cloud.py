@@ -18,9 +18,7 @@ def add(engine, owner, text):
     dialog.handle(owner, "/start", now=START)
     dialog.handle(owner, "Москва", now=START)
     card = dialog.handle(owner, text, now=START)[0]
-    confirm = card["rows"][0][0][1]
-    result = dialog.handle(owner, button=confirm, now=START)
-    assert "Сохранено" in result[0]["text"]
+    assert "Хорошо, записал" in card["text"] and not card["rows"]
 
 
 def test_settings():
@@ -167,7 +165,8 @@ def test_start_with_db_owner_without_superuser(monkeypatch, capsys):
         asyncio.run(bot.main())
         assert polling.await_count == 2
         commands = fake.set_my_commands.await_args.args[0]
-        assert {cmd.command for cmd in commands} == {"start", "tasks", "id", "help", "cancel"}
+        assert {cmd.command for cmd in commands} == {"start", "tasks", "cancel"}
+        assert {cmd.command: cmd.description for cmd in commands}["tasks"] == "Мои задачи"
         output = capsys.readouterr()
         assert "Постоянное хранение включено" in output.out
         assert password not in str(output) and token not in str(output)

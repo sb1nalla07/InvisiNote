@@ -40,62 +40,56 @@ def test_start_only_tasks_and_no_old_controls(db):
     welcome = push(d, "/start productradar")
     assert welcome["text"].startswith("Привет! Это InvisiNote")
     assert "/" not in welcome["text"] and "пояс" not in welcome["text"]
-    assert welcome["rows"] == [[("Мои дела", "tasks")]]
-    assert push(d, button="tasks") == push(d, "/tasks")
-    for old in ("z:Москва", "ai:off", "ai:on"):
+    assert not welcome["rows"]
+    for old in ("z:Москва", "ai:off", "ai:on", "tasks", "d:yes:old"):
         assert push(d, button=old)["text"] == STALE
-    for cmd in ("/zone", "/ai"):
+    for cmd in ("/zone", "/ai", "/help", "/id"):
         assert "Не знаю" in push(d, cmd)["text"]
     assert alarms(db) == []
 
 
-def test_device_sync_and_draft_survive_tasks_and_restart(db):
+def test_device_sync_and_restart(db):
     d = Dialog(db, clock_url=URL)
     req = push(d, TASK)
-    assert "web_app" in req and TASK not in req["web_app"]
-    assert "пока нет" in push(d, button="tasks")["text"]
-    push(d, "/start")
-    draft = push(d, device_data=request_tag(req) + ":Asia/Kathmandu")
-    assert "21.12.2026 в 18:00" in draft["text"] and "Asia/Kathmandu" in draft["text"]
-    assert not alarms(db)
-    push(d, "/start")
-    push(d, button="tasks")
-    button = draft["rows"][0][0][1]
-    saved = push(d, button=button)
-    assert "Сохранено" in saved["text"] and "Asia/Kathmandu" in saved["text"]
-    assert push(d, button=button)["text"] == STALE
+    assert TASK not in req["web_app"]
+    assert "пока нет" in push(d, "/tasks")["text"]
+    saved = push(d, device_data=request_tag(req) + ":Asia/Kathmandu")
+    assert saved["remove_keyboard"] and "записал" in saved["text"]
     assert alarms(db) == [
         (7, "Asia/Kathmandu", datetime(2026, 12, 21, 12, 15, tzinfo=UTC), "waiting")
     ]
     d = Dialog(db, clock_url=URL)
-    assert push(d, button="tasks") == push(d, "/tasks")
-    assert "купить подарок" in push(d, button="tasks")["text"]
-    assert "пока нет" in push(d, owner=8, button="tasks")["text"]
-    assert "Черновик" in push(d, TASK)["text"]
+    assert "купить подарок" in push(d, "/tasks")["text"]
+    assert "пока нет" in push(d, "/tasks", owner=8)["text"]
+    assert "записал" in push(d, TASK)["text"]
 
 
-def test_old_account_automatic_ai_and_first_voice(db):
+def test_saved_timezone_works_without_an_extra_button(db):
     with db.begin() as c:
         c.exec_driver_sql("INSERT INTO chats(owner,zone,ai) VALUES(7,'Europe/Moscow',false)")
     api = Gateway("test")
     api.hear = Mock(return_value=TASK)
-    api.suggest = Mock(return_value=("Открыть каталог · 2 мин", "GPT-OSS"))
+    api.plan = Mock(
+        return_value=(
+            {
+                "step": "Открыть каталог · 2 мин",
+                "source": "GPT-OSS",
+                "later_minutes": 30,
+                "lead_minutes": 120,
+            },
+            "GPT-OSS",
+        )
+    )
     d = Dialog(db, api, URL)
-    recap, req = d.handle(7, now=NOW, audio=(b"ogg", 2))
-    assert TASK in recap["text"]
-    api.suggest.assert_called_once_with(7, "купить подарок", True)
-    draft = push(d, device_data=request_tag(req) + ":Europe/Amsterdam")
-    api.suggest.assert_called_once_with(7, "купить подарок", True)
-    assert "GPT-OSS" not in draft["text"] and "Europe/Amsterdam" in draft["text"]
-    saved = push(d, button=draft["rows"][0][0][1])["text"]
-    assert "Сохранено" in saved and "GPT-OSS" in saved
+    result = d.handle(7, now=NOW, audio=(b"ogg", 2))
+    assert len(result) == 1 and "записал" in result[0]["text"]
+    api.plan.assert_called_once_with(7, "купить подарок", classify=False)
     before = alarms(db)
     req = push(d, "Сверить время")
     note = push(d, device_data=request_tag(req) + ":Asia/Tokyo")
     assert "Asia/Tokyo" in note["text"]
-    assert "Asia/Tokyo" in push(d, TASK)["text"]
     assert alarms(db) == before
-    assert "Europe/Amsterdam" in push(d, button="tasks")["text"]
+    assert "Europe/Moscow" in push(d, "/tasks")["text"]
 
 
 @pytest.mark.parametrize(
@@ -118,14 +112,15 @@ def test_late_sync_cannot_schedule_expired_time(db):
     d = Dialog(db, clock_url=URL)
     first = request_tag(push(d, "Напомни через минуту написать отчёт"))
     reply = push(d, device_data=first + ":UTC", now=NOW + timedelta(minutes=2))
-    assert "во сколько" in reply["text"]
+    assert "будущем" in reply["text"]
     assert "Подтвердить" not in str(reply)
     assert not alarms(db)
 
 
 def test_local_demo_auto_clock(db):
     d = Dialog(db)
-    assert "Asia/Almaty" in push(d, TASK, browser_zone="Asia/Almaty")["text"]
+    assert "записал" in push(d, TASK, browser_zone="Asia/Almaty")["text"]
+    assert "Asia/Almaty" in push(d, "/tasks")["text"]
     assert "часовой пояс" in push(d, TASK, owner=8, browser_zone="UTC+3")["text"]
 
 
@@ -135,7 +130,7 @@ def test_legacy_zone_and_cancellation(db):
         c.exec_driver_sql("""INSERT INTO chats(owner,flow) VALUES(7,'{"mode":"zone"}')""")
     assert "web_app" in push(d, TASK)
     push(d, "/cancel")
-    assert push(d, button="tasks") == push(d, "/tasks")
+    assert push(d, button="tasks")["text"] == STALE
     assert not alarms(db)
 
 
@@ -186,18 +181,8 @@ def test_telegram_keyboard_and_web_app_message(db):
 
         try:
             await feed(1, message=message(1, text="/start"))
-            item = keyboard().inline_keyboard[0][0]
-            assert item.text == "Мои дела"
-            await feed(
-                2,
-                callback_query={
-                    "id": "abc",
-                    "from": message(1)["from"],
-                    "chat_instance": "test",
-                    "message": message(2, text="welcome"),
-                    "data": item.callback_data,
-                },
-            )
+            assert keyboard() is None
+            await feed(2, message=message(2, text="/tasks"))
             assert "пока нет" in bot.send_message.await_args.args[1]
             await feed(3, message=message(3, text="Купить подарок через час"))
             sync = keyboard().keyboard[0][0]
@@ -207,37 +192,14 @@ def test_telegram_keyboard_and_web_app_message(db):
             await feed(4, message=message(4, 8, web_app_data=data))
             assert bot.send_message.await_count == 3
             await feed(5, message=message(5, web_app_data=data))
-            assert "Europe/Moscow" in bot.send_message.await_args.args[1]
-            assert keyboard().inline_keyboard[0][0].text == "Подтвердить"
-            assert bot.send_message.await_args_list[-2].kwargs["reply_markup"].remove_keyboard
+            assert "записал" in bot.send_message.await_args.args[1]
+            assert keyboard().remove_keyboard
             await feed(6, message=message(5, web_app_data=data))
-            assert bot.send_message.await_count == 5
-            assert not alarms(db)
+            assert bot.send_message.await_count == 4 and len(alarms(db)) == 1
         finally:
             await bot.session.close()
 
     asyncio.run(run())
-
-
-@pytest.mark.parametrize(
-    "replies", [("18:00", "завтра"), ("завтра", "18:00"), ("17:00", "18:00", "завтра")]
-)
-def test_split_time_and_move(db, replies):
-    d = Dialog(db)
-    push(d, "Купить подарок", browser_zone="Europe/Moscow")
-    for part in replies:
-        draft = push(d, part)
-    assert "21.12.2026 в 18:00" in draft["text"]
-    saved = push(d, button=draft["rows"][0][0][1])
-    previous = alarms(db)
-    key = next(value for row in saved["rows"] for label, value in row if label == "Перенести")
-    push(d, button=key)
-    for part in replies[:-1]:
-        push(d, part.replace("18", "19"))
-        assert alarms(db) == previous
-    moved = push(d, replies[-1].replace("18", "19"))
-    assert "Перенесено" in moved["text"] and "21.12.2026 в 19:00" in moved["text"]
-    assert alarms(db)[0].due == datetime(2026, 12, 21, 16, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
@@ -252,7 +214,7 @@ def test_split_time_and_move(db, replies):
 def test_ambiguous_time_never_confirmable(db, when):
     d = Dialog(db)
     reply = push(d, "Написать отчёт " + when, browser_zone="Europe/Amsterdam")
-    assert not reply["rows"] and "Когда напомнить" in reply["text"]
+    assert not reply["rows"] and "записал" not in reply["text"]
     assert not alarms(db)
 
 
@@ -265,17 +227,6 @@ def test_legacy_unfinished_onboarding_never_retimes_old_text(db):
     push(d, "/start")
     tag = request_tag(push(d, "Подготовить портфолио через 5 минут"))
     draft = push(d, device_data=tag + ":UTC")
-    assert "портфолио" in draft["text"] and "подарок" not in draft["text"]
-    assert "12:05" in draft["text"] and not alarms(db)
-
-
-def test_restart_cannot_silently_edit_existing_draft(db):
-    action = "Изменить время"
-    d = Dialog(db)
-    original = push(d, TASK, browser_zone="Europe/Moscow")
-    key = next(value for row in original["rows"] for label, value in row if label == action)
-    push(d, button=key)
-    assert push(d, "/start")["rows"] == [[("Мои дела", "tasks")]]
-    actual = push(d, "Забрать ключи в 16:00 завтра")
-    assert actual["text"] == original["text"]
-    assert not alarms(db)
+    assert "записал" in draft["text"]
+    assert "портфолио" in push(d, "/tasks")["text"]
+    assert alarms(db)[0].due == NOW + timedelta(minutes=5)

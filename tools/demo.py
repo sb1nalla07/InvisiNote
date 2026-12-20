@@ -77,7 +77,7 @@ def app_for(engine, key=""):
                 tz = c.exec_driver_sql("SELECT zone FROM chats WHERE owner=1").scalar()
                 tasks = query(
                     c,
-                    "SELECT title,state,due,started FROM tasks t JOIN alarms a ON t.id=a.task WHERE NOT t.done ORDER BY created",
+                    "SELECT title,state,due,hard_due FROM tasks t JOIN alarms a ON t.id=a.task WHERE NOT t.done ORDER BY created",
                 ).all()
             tz = tz or "Europe/Amsterdam"
             return web.json_response(
@@ -90,7 +90,7 @@ def app_for(engine, key=""):
                             "title": t["title"],
                             "state": t["state"],
                             "time": show(t["due"], tz),
-                            "started": t["started"],
+                            "hard": show(t["hard_due"], tz) if t["hard_due"] else None,
                         }
                         for t in tasks
                     ],

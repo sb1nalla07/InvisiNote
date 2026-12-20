@@ -35,9 +35,11 @@ def test_dispatch(db):
             for i, s in enumerate(["/start", "Москва", "Напомни через минуту купить подарок"], 3):
                 await dp.feed_update(bot, event(i, s))
             assert bot.send_message.await_count == 3
+            assert bot.send_message.await_args.kwargs["reply_markup"] is None
+            await dp.feed_update(bot, event(6, "/tasks"))
             keyboard = bot.send_message.await_args.kwargs["reply_markup"]
             b = keyboard.inline_keyboard[0][0]
-            assert b.text == "Подтвердить"
+            assert b.text == "Изменить"
             # Replay a genuine Telegram-shaped callback through the dispatcher.
             bot.session.make_request = AsyncMock(return_value=True)
             callback = {
@@ -50,7 +52,7 @@ def test_dispatch(db):
             await dp.feed_update(
                 bot, Update.model_validate({"update_id": 7, "callback_query": callback})
             )
-            assert "Сохранено" in bot.send_message.await_args.args[1]
+            assert "новое название" in bot.send_message.await_args.args[1]
         finally:
             await bot.session.close()
 
@@ -72,11 +74,22 @@ def test_voice_before_fast_followup(db):
         calls.append(request.url.path)
         if request.url.path.endswith("/transcriptions"):
             assert b"voice.ogg" in request.content
-            return httpx.Response(200, json={"text": "Купить подарок завтра."})
+            return httpx.Response(200, json={"text": "Купить подарок."})
         assert json.loads(json.loads(request.content)["messages"][1]["content"]) == {
             "task": "Купить подарок"
         }
-        result = json.dumps({"action": "Выбрать две идеи", "minutes": 3, "status": "task"})
+        schema = json.loads(request.content)["response_format"]["json_schema"]["schema"]
+        result = json.dumps(
+            {"status": "task"}
+            if len(schema["required"]) == 1
+            else {
+                "action": "Выбрать две идеи",
+                "minutes": 3,
+                "status": "task",
+                "later_minutes": 30,
+                "lead_minutes": 90,
+            }
+        )
         return httpx.Response(200, json={"choices": [{"message": {"content": result}}]})
 
     async def scenario():
@@ -120,40 +133,23 @@ def test_voice_before_fast_followup(db):
             release.set()
             await asyncio.gather(first, second)
             texts = [call.args[1] for call in bot.send_message.await_args_list]
-            assert "Распознано" in texts[0] and "во сколько" in texts[1]
-            assert "Черновик\nЗадача: Купить подарок" in texts[2] and "18:00" in texts[2]
-            with db.connect() as c:
-                assert c.exec_driver_sql("SELECT count(*) FROM alarms").scalar() == 0
-            assert "Источник" not in texts[2] and "Выбрать две идеи" not in texts[2]
-            keyboard = bot.send_message.await_args.kwargs["reply_markup"]
-            button = keyboard.inline_keyboard[0][0]
-            bot.session.make_request = AsyncMock(return_value=True)
-            for i in [3, 4]:
-                callback = {
-                    "id": str(i),
-                    "from": {"id": 17, "is_bot": False, "first_name": "Demo"},
-                    "data": button.callback_data,
-                    "chat_instance": "demo",
-                    "message": event(3, text="card").message.model_dump(by_alias=True),
-                }
-                await dp.feed_update(
-                    bot, Update.model_validate({"update_id": i, "callback_query": callback})
-                )
+            assert len(texts) == 2 and "Когда ты хочешь" in texts[0] and "записал" in texts[1]
+            await dp.feed_update(bot, event(2, text="18:00"))
+            assert bot.send_message.await_count == 2
             with db.connect() as c:
                 assert c.exec_driver_sql("SELECT count(*) FROM tasks").scalar() == 1
                 assert c.exec_driver_sql("SELECT count(*) FROM alarms").scalar() == 1
-            saved = bot.send_message.await_args_list[3].args[1]
-            assert "Источник · GPT-OSS" in saved and "Выбрать две идеи" in saved
             notify = AsyncMock()
             later = datetime.now(UTC) + timedelta(days=3)
             assert await deliver(db, notify, later)
             assert not await deliver(db, notify, later)
             notify.assert_awaited_once()
-            assert notify.await_args.args[1]["text"] == (
-                "Купить подарок\nПредлагаю сделать первый шаг: Выбрать две идеи. "
-                "Займёт у вас около 3 минут."
-            )
-            assert [path.split("/")[-1] for path in calls] == ["transcriptions", "completions"]
+            assert "выбрать две идеи" in notify.await_args.args[1]["text"]
+            assert [path.split("/")[-1] for path in calls] == [
+                "transcriptions",
+                "completions",
+                "completions",
+            ]
         finally:
             release.set()
             await bot.session.close()

@@ -1,26 +1,18 @@
 import asyncio
 import logging
-import re
 from datetime import UTC, datetime
 
 from app import db
-from app.dialog import msg, task_buttons
+from app.dialog import ACTIONS, buttons, describe, msg
 
 log = logging.getLogger(__name__)
 
 
 def reminder_text(title, step):
-    # Existing schema 001 stores generated steps as "action · N мин".
-    # Legacy manual steps may have no estimate. Don't invent one.
-    action = step.strip()
-    estimate = ""
-    if m := re.search(r"\s*·\s*([1-5])\s*мин\.?$", action, re.IGNORECASE):
-        action = action[: m.start()].rstrip()
-        n = m[1]
-        estimate = " Займёт у вас около " + ("1 минуты" if n == "1" else n + " минут") + "."
-    if not action.endswith((".", "!", "?", "…")):
-        action += "."
-    return f"{title}\nПредлагаю сделать первый шаг: {action}{estimate}"
+    return (
+        f"Привет! Напоминаю про твою задачу - {title.rstrip('.')}.\n\n"
+        f"Давай сделаем первый шаг - {describe(step)} Удачи!"
+    )
 
 
 async def deliver(engine, send, now=None, *, allowed=None):
@@ -29,7 +21,7 @@ async def deliver(engine, send, now=None, *, allowed=None):
         return False
     out = msg(
         reminder_text(t["title"], t["step"]),
-        task_buttons({**t, "state": "sent"}),
+        buttons(t, ACTIONS),
     )
     state = "sent"
     try:
