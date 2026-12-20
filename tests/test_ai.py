@@ -30,7 +30,13 @@ def test_schema_and_speech():
                     {
                         "message": {
                             "content": json.dumps(
-                                {"minutes": 3, "action": "Выписать два интереса", "status": "task"}
+                                {
+                                    "minutes": 3,
+                                    "action": "Выписать два интереса",
+                                    "lead_minutes": 120,
+                                    "later_minutes": 30,
+                                    "status": "task",
+                                }
                             )
                         }
                     }
